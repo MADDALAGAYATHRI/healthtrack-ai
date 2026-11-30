@@ -141,8 +141,9 @@ save/list/delete) and security headers.
 - The dataset is synthetic, so the model reflects the profiles written in the generator and
   not real epidemiology. Do not use it for real health decisions.
 - 50 symptoms and 15 conditions only; unrecognised symptoms are reported and ignored.
-- The UI was checked through automated and HTTP-level tests; it has had limited
-  cross-browser and screen-reader testing.
+- The UI was exercised in headless Chromium at desktop and phone widths (chips, check, save,
+  validation error, no CSP violations or horizontal overflow). It has not been tested in other
+  browsers or with a screen reader.
 
 ## AI usage
 
