@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Results - HealthTrack AI{% endblock %}
+{% block content %}
+<section class="intro">
+  <h1>{% if result.ok %}Possible conditions{% else %}We couldn't suggest a condition{% endif %}</h1>
+  <p class="symptom-summary">Based on: {{ result.known|join(", ") if result.known else "no recognised symptoms" }}</p>
+</section>
+
+{% if result.unknown %}
+  <p class="notice">We didn't recognise: {{ result.unknown|join(", ") }}. {% if result.ok %}These were left out of the result.{% endif %}</p>
+{% endif %}
+
+{% if result.ok %}
+  <ol class="predictions">
+    {% for p in result.predictions %}
+      <li>
+        <div class="prediction-head">
+          <span class="condition">{{ p.condition }}</span>
+          <span class="score">{{ "%.0f"|format(p.confidence * 100) }}%</span>
+        </div>
+        <meter min="0" max="1" value="{{ '%.3f'|format(p.confidence) }}"
+               aria-label="Confidence for {{ p.condition }}">{{ "%.0f"|format(p.confidence * 100) }}%</meter>
+      </li>
+    {% endfor %}
+  </ol>
+  <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
+
+  <div class="actions">
+    <form method="post" action="{{ url_for('save') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
+      <button type="submit" class="primary">Save result</button>
+    </form>
+    <a class="secondary" href="{{ url_for('index') }}">Check different symptoms</a>
+  </div>
+{% else %}
+  <div class="empty" role="status">
+    <p>{{ result.message }}</p>
+    <a class="primary-link" href="{{ url_for('index') }}">Change symptoms</a>
+  </div>
+{% endif %}
+{% endblock %}

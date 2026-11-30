@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Saved results - HealthTrack AI{% endblock %}
+{% block content %}
+<section class="intro"><h1>Saved results</h1></section>
+
+{% if results %}
+  <ul class="saved-list">
+    {% for r in results %}
+      <li>
+        <div class="saved-head">
+          <time datetime="{{ r.created_at }}">{{ r.created_at.replace("T", " ").replace("+00:00", " UTC") }}</time>
+          <form method="post" action="{{ url_for('delete_saved', result_id=r.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="link-danger" aria-label="Delete result from {{ r.created_at }}">Delete</button>
+          </form>
+        </div>
+        <p class="symptom-summary">{{ r.symptoms|join(", ") }}</p>
+        <ul class="mini-predictions">
+          {% for p in r.predictions[:3] %}
+            <li>{{ p.condition }} <span class="score">{{ "%.0f"|format(p.confidence * 100) }}%</span></li>
+          {% endfor %}
+        </ul>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="empty">
+    <p>Nothing saved yet. Check your symptoms and choose Save result to keep a copy here.</p>
+    <a class="primary-link" href="{{ url_for('index') }}">Check symptoms</a>
+  </div>
+{% endif %}
+{% endblock %}

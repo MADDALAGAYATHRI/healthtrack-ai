@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="intro">
+  <h1>What are you feeling?</h1>
+  <p>List your symptoms and we'll suggest conditions worth mentioning to a healthcare provider.</p>
+</section>
+
+<form method="post" action="{{ url_for('check') }}" class="symptom-form" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <label for="symptoms">Your symptoms</label>
+  <p class="hint" id="symptoms-hint">Separate them with commas, for example: fever, cough, body aches.</p>
+  {% if error %}<p class="field-error" id="symptoms-error" role="alert">{{ error }}</p>{% endif %}
+  <textarea id="symptoms" name="symptoms" rows="3" maxlength="500" required
+            aria-describedby="symptoms-hint{% if error %} symptoms-error{% endif %}"
+            {% if error %}aria-invalid="true"{% endif %}>{{ raw }}</textarea>
+
+  <fieldset class="chips" id="chips">
+    <legend>Or tap the ones that apply</legend>
+    <div class="chip-list">
+      {% for symptom in suggestions %}
+        <button type="button" class="chip" data-symptom="{{ symptom }}" aria-pressed="false" hidden>{{ symptom }}</button>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <button type="submit" class="primary">Check symptoms</button>
+</form>
+{% endblock %}

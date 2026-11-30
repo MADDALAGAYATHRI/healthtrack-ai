@@ -1,0 +1,120 @@
+"""Flask application factory and routes."""
+
+from __future__ import annotations
+
+import hmac
+import os
+import secrets
+from pathlib import Path
+
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+
+from healthtrack.ml.training import DEFAULT_MODEL_PATH, ensure_model
+from healthtrack.service import SymptomInputError, run_check
+from healthtrack.storage import ResultStore
+
+ROOT = Path(__file__).resolve().parents[1]
+
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+)
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config.update(
+        # Never hard-code a secret: use the environment, else a random per-process key.
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+        DB_PATH=os.environ.get("DB_PATH", str(ROOT / "instance" / "healthtrack.db")),
+        MODEL_PATH=os.environ.get("MODEL_PATH", str(DEFAULT_MODEL_PATH)),
+        MAX_CONTENT_LENGTH=16 * 1024,
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    model = ensure_model(Path(app.config["MODEL_PATH"]))
+    store = ResultStore(app.config["DB_PATH"])
+
+    # ---------- CSRF + security headers ----------
+    def csrf_token() -> str:
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        return session["csrf"]
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.before_request
+    def verify_csrf() -> None:
+        if request.method == "POST":
+            sent = request.form.get("csrf_token", "")
+            if not hmac.compare_digest(sent, session.get("csrf", "")):
+                abort(400, description="Your session expired. Reload the page and try again.")
+
+    @app.after_request
+    def set_security_headers(response):
+        response.headers["Content-Security-Policy"] = CSP
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        return response
+
+    # ---------- routes ----------
+    @app.get("/")
+    def index():
+        return render_template("index.html", suggestions=model.symptoms, raw="", error=None)
+
+    @app.post("/check")
+    def check():
+        raw = request.form.get("symptoms", "")
+        try:
+            result = run_check(raw, model)
+        except SymptomInputError as error:
+            return render_template("index.html", suggestions=model.symptoms, raw=raw, error=str(error)), 400
+        return render_template("results.html", result=result, symptoms_value=", ".join(result.known))
+
+    @app.post("/save")
+    def save():
+        # Re-run the prediction server-side; never trust scores sent by the browser.
+        try:
+            result = run_check(request.form.get("symptoms", ""), model)
+        except SymptomInputError as error:
+            flash(str(error), "error")
+            return redirect(url_for("index"))
+        if not result.ok:
+            flash("There is nothing to save because no prediction could be made.", "error")
+            return redirect(url_for("index"))
+        store.save(result.known, result.predictions)
+        flash("Result saved.", "success")
+        return redirect(url_for("saved"))
+
+    @app.get("/saved")
+    def saved():
+        return render_template("saved.html", results=store.list())
+
+    @app.post("/saved/<int:result_id>/delete")
+    def delete_saved(result_id: int):
+        if not store.delete(result_id):
+            abort(404)
+        flash("Saved result deleted.", "success")
+        return redirect(url_for("saved"))
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok", "conditions": len(model.conditions), "symptoms": len(model.symptoms)}
+
+    # ---------- error pages ----------
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(413)
+    def client_error(error):
+        return render_template("error.html", error=error), error.code
+
+    @app.errorhandler(500)
+    def server_error(error):
+        return render_template("error.html", error=error), 500
+
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(debug=os.environ.get("FLASK_DEBUG") == "1")

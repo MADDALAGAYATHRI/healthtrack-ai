@@ -1,0 +1,153 @@
+import re
+
+import pytest
+
+from healthtrack.app import create_app
+
+TOKEN = "test-token"
+
+
+@pytest.fixture
+def client(trained, tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "MODEL_PATH": str(trained["model_path"]),
+        "DB_PATH": str(tmp_path / "app.db"),
+    })
+    with app.test_client() as c:
+        with c.session_transaction() as session:
+            session["csrf"] = TOKEN
+        yield c
+
+
+def post(client, url, **data):
+    return client.post(url, data={"csrf_token": TOKEN, **data})
+
+
+# ---------- form + validation ----------
+def test_home_page_renders_form(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'name="symptoms"' in html
+    assert 'name="csrf_token"' in html
+
+
+@pytest.mark.parametrize("raw", ["", "   ", ",,,"])
+def test_empty_symptoms_show_validation_error(client, raw):
+    response = post(client, "/check", symptoms=raw)
+    assert response.status_code == 400
+    assert "Enter at least one symptom" in response.get_data(as_text=True)
+
+
+def test_invalid_characters_show_validation_error_and_keep_input(client):
+    response = post(client, "/check", symptoms="fever<script>alert(1)</script>")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 400
+    assert "not a valid symptom" in html
+    assert "<script>alert(1)" not in html  # escaped by Jinja
+
+
+# ---------- predictions ----------
+def test_valid_symptoms_show_ranked_conditions_with_confidence(client):
+    response = post(client, "/check", symptoms="fever, body aches, chills")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Influenza" in html
+    assert "%" in html
+    assert "Save result" in html
+
+
+def test_synonyms_work_end_to_end(client):
+    html = post(client, "/check", symptoms="tummy ache, throwing up, loose stools").get_data(as_text=True)
+    assert "Gastroenteritis" in html
+
+
+def test_unrecognised_symptoms_degrade_gracefully(client):
+    response = post(client, "/check", symptoms="toothache")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "couldn&#39;t suggest" in html or "couldn't suggest" in html
+    assert "toothache" in html
+    assert "Save result" not in html
+
+
+def test_partially_recognised_input_notes_what_was_ignored(client):
+    html = post(client, "/check", symptoms="fever, toothache, chills, body aches").get_data(as_text=True)
+    assert "didn&#39;t recognise: toothache" in html or "didn't recognise: toothache" in html
+    assert "Influenza" in html
+
+
+# ---------- save / list / delete ----------
+def test_save_list_and_delete_flow(client):
+    assert "Nothing saved yet" in client.get("/saved").get_data(as_text=True)
+
+    response = client.post("/save", data={"csrf_token": TOKEN, "symptoms": "sneezing, itchy eyes"}, follow_redirects=True)
+    html = response.get_data(as_text=True)
+    assert "Result saved" in html
+    assert "Allergic Rhinitis" in html
+
+    delete_url = [part for part in html.split('"') if part.startswith("/saved/") and part.endswith("/delete")][0]
+    after = client.post(delete_url, data={"csrf_token": TOKEN}, follow_redirects=True).get_data(as_text=True)
+    assert "Saved result deleted" in after
+    assert "Nothing saved yet" in after
+
+
+def test_save_ignores_client_supplied_scores(client):
+    # Extra fields are ignored: predictions are always recomputed server-side.
+    client.post("/save", data={"csrf_token": TOKEN, "symptoms": "fever, body aches, chills", "confidence": "0.01"})
+    html = client.get("/saved").get_data(as_text=True)
+    # The stored score is the model's (~96%), not the forged 0.01 the client sent.
+    assert re.search(r'Influenza <span class="score">9\d%', html)
+    assert 'class="score">1%' not in html
+
+
+def test_save_without_symptoms_is_rejected(client):
+    html = client.post("/save", data={"csrf_token": TOKEN, "symptoms": ""}, follow_redirects=True).get_data(as_text=True)
+    assert "Enter at least one symptom" in html
+    assert "Nothing saved yet" in client.get("/saved").get_data(as_text=True)
+
+
+def test_save_with_unrecognised_symptoms_saves_nothing(client):
+    html = client.post("/save", data={"csrf_token": TOKEN, "symptoms": "toothache"}, follow_redirects=True).get_data(as_text=True)
+    assert "nothing to save" in html
+
+
+def test_delete_unknown_id_returns_404(client):
+    assert client.post("/saved/9999/delete", data={"csrf_token": TOKEN}).status_code == 404
+
+
+# ---------- security ----------
+@pytest.mark.parametrize("url", ["/check", "/save", "/saved/1/delete"])
+def test_post_without_csrf_token_is_rejected(client, url):
+    assert client.post(url, data={"symptoms": "fever"}).status_code == 400
+
+
+def test_post_with_wrong_csrf_token_is_rejected(client):
+    assert client.post("/check", data={"csrf_token": "wrong", "symptoms": "fever"}).status_code == 400
+
+
+def test_security_headers_are_set(client):
+    headers = client.get("/").headers
+    assert "default-src 'self'" in headers["Content-Security-Policy"]
+    assert headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_oversized_request_is_rejected(client):
+    response = client.post("/check", data={"csrf_token": TOKEN, "symptoms": "a" * 20000})
+    assert response.status_code == 413
+
+
+def test_secret_key_is_not_hard_coded(trained, tmp_path, monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    cfg = {"MODEL_PATH": str(trained["model_path"]), "DB_PATH": str(tmp_path / "a.db")}
+    assert create_app(cfg).config["SECRET_KEY"] != create_app(cfg).config["SECRET_KEY"]
+
+
+# ---------- misc ----------
+def test_health_endpoint(client):
+    assert client.get("/healthz").get_json()["status"] == "ok"
+
+
+def test_unknown_route_renders_friendly_404(client):
+    response = client.get("/missing")
+    assert response.status_code == 404
+    assert "Page not found" in response.get_data(as_text=True)
