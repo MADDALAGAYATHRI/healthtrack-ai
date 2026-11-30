@@ -1,0 +1,49 @@
+{
+  "selected_model": "MultinomialNB",
+  "selection_criterion": "lowest log loss under partial symptom reporting",
+  "rows": 3000,
+  "symptoms": 50,
+  "conditions": 15,
+  "test_size": 0.2,
+  "drop_probability": 0.3,
+  "seed": 42,
+  "sklearn_version": "1.9.1",
+  "candidates": {
+    "MultinomialNB": {
+      "full_reporting": {
+        "accuracy": 0.93,
+        "top3_accuracy": 0.99,
+        "log_loss": 0.2253
+      },
+      "partial_reporting": {
+        "accuracy": 0.805,
+        "top3_accuracy": 0.9383,
+        "log_loss": 0.5872
+      }
+    },
+    "BernoulliNB": {
+      "full_reporting": {
+        "accuracy": 0.9533,
+        "top3_accuracy": 1.0,
+        "log_loss": 0.1518
+      },
+      "partial_reporting": {
+        "accuracy": 0.7917,
+        "top3_accuracy": 0.94,
+        "log_loss": 0.6735
+      }
+    },
+    "LogisticRegression": {
+      "full_reporting": {
+        "accuracy": 0.9233,
+        "top3_accuracy": 0.9967,
+        "log_loss": 0.2172
+      },
+      "partial_reporting": {
+        "accuracy": 0.77,
+        "top3_accuracy": 0.9317,
+        "log_loss": 0.6831
+      }
+    }
+  }
+}
