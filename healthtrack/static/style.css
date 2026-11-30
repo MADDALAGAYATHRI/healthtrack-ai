@@ -119,3 +119,6 @@ meter::-moz-meter-bar { background: var(--pine); border-radius: 2px; }
   main { padding-top: 1.25rem; }
   button.primary { width: 100%; }
 }
+
+/* Keep the submit button reachable while tapping through the long chip list. */
+.symptom-form button.primary { position: sticky; bottom: 1rem; box-shadow: 0 0 0 .5rem var(--paper); }
