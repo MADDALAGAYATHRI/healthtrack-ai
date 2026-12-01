@@ -38,6 +38,34 @@
         </div>
       </fieldset>
 
+      <fieldset class="details">
+        <legend>More details <span class="optional">(optional)</span></legend>
+        <p class="hint" id="details-hint">These can only make the advice more cautious, never less. Leave them blank if you are not sure.</p>
+        <div class="details-grid" aria-describedby="details-hint">
+          <div class="detail">
+            <label for="duration_value">How long?</label>
+            <div class="inline">
+              <input type="number" id="duration_value" name="duration_value" min="1" max="8760" inputmode="numeric" value="{{ form.get('duration_value', '') }}">
+              <select name="duration_unit" aria-label="Unit for how long">
+                {% for unit in duration_units %}<option value="{{ unit }}" {% if form.get('duration_unit', 'days') == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="detail">
+            <label for="severity_score">Severity, 1 to 10</label>
+            <input type="number" id="severity_score" name="severity_score" min="1" max="10" inputmode="numeric" value="{{ form.get('severity_score', '') }}">
+            <span class="hint">1 barely noticeable, 10 worst imaginable</span>
+          </div>
+          <fieldset class="detail onset">
+            <legend>How did it start?</legend>
+            <div class="severity-options">
+              <label><input type="radio" name="onset" value="" {% if form.get('onset') not in onsets %}checked{% endif %}><span>Not sure</span></label>
+              {% for o in onsets %}<label><input type="radio" name="onset" value="{{ o }}" {% if form.get('onset') == o %}checked{% endif %}><span>{{ o|capitalize }}</span></label>{% endfor %}
+            </div>
+          </fieldset>
+        </div>
+      </fieldset>
+
       <fieldset class="chips" id="chips">
         <div class="chips-head">
           <legend>Or pick from the list</legend>

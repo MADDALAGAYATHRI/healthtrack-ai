@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from healthtrack.context import CaseContext
 from healthtrack.followup import FollowUp, suggest_followups
 from healthtrack.ml.model import Prediction, PredictionError, SymptomModel
-from healthtrack.referrals import Referral, parse_severity, recommend
-from healthtrack.safety import RedFlagRule, check_red_flags
+from healthtrack.referrals import URGENCY_ORDER, Referral, parse_severity, raise_urgency, recommend
+from healthtrack.safety import Escalation, RedFlagRule, check_context_rules, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
 
 __all__ = ["CheckResult", "SymptomInputError", "run_check"]
@@ -25,6 +26,9 @@ class CheckResult:
     ruled_out: list[str] = field(default_factory=list)  # symptoms the user answered "no" to
     alerts: list[RedFlagRule] = field(default_factory=list)  # urgent combinations, independent of the model
     severity: str | None = None  # what the user selected (None = not sure)
+    context: CaseContext = field(default_factory=CaseContext)  # optional duration, onset, 1-10 score
+    escalations: list[Escalation] = field(default_factory=list)  # context rules that applied
+    raised_by: list[Escalation] = field(default_factory=list)  # the ones that lifted the level above its base
     referral: Referral | None = None  # who to see for the top condition, and how soon
     message: str | None = None  # set when no prediction could be made
 
@@ -36,9 +40,17 @@ class CheckResult:
     def urgency(self) -> str:
         """Overall care level. A red flag wins even with no prediction; when nothing could be
         assessed we advise seeing a doctor rather than implying all is well."""
-        if self.alerts:
-            return "emergency"
-        return self.referral.urgency if self.referral else "routine"
+        base = "emergency" if self.alerts else (self.referral.urgency if self.referral else "routine")
+        return max([base, *(e.level for e in self.escalations)], key=URGENCY_ORDER.index)
+
+    @property
+    def urgent_messages(self) -> list[str]:
+        """What the red banner lists: red-flag rules, plus context rules that reach emergency."""
+        extra = [
+            f"{e.reason[0].upper()}{e.reason[1:]} needs urgent medical assessment."
+            for e in self.escalations if e.level == "emergency"
+        ]
+        return [alert.message for alert in self.alerts] + extra
 
 
 def top_reasons(model: SymptomModel, symptoms: list[str], condition: str) -> list[str]:
@@ -47,7 +59,11 @@ def top_reasons(model: SymptomModel, symptoms: list[str], condition: str) -> lis
 
 
 def run_check(
-    raw: str | None, model: SymptomModel, ruled_out: list[str] | None = None, severity: str | None = None
+    raw: str | None,
+    model: SymptomModel,
+    ruled_out: list[str] | None = None,
+    severity: str | None = None,
+    context: CaseContext | None = None,
 ) -> CheckResult:
     """Validate input and predict.
 
@@ -58,15 +74,27 @@ def run_check(
     lower conditions where that symptom is common. Unmentioned symptoms stay neutral.
     """
     parsed = parse_symptoms(raw, model.vocabulary)
-    result = CheckResult(known=parsed.known, unknown=parsed.unknown, severity=parse_severity(severity))
+    result = CheckResult(
+        known=parsed.known, unknown=parsed.unknown, severity=parse_severity(severity), context=context or CaseContext()
+    )
     result.ruled_out = [s for s in (ruled_out or []) if s not in parsed.known]
     result.alerts = check_red_flags(parsed.known)  # before the model, so it applies even if prediction fails
+    result.escalations = check_context_rules(parsed.known, result.context)
     try:
         result.predictions = model.predict(parsed.known, absent=result.ruled_out)
     except PredictionError as error:
         result.message = str(error)
+        result.raised_by = _raised_by(result, "emergency" if result.alerts else "routine")
         return result
     result.reasons = {p.condition: top_reasons(model, parsed.known, p.condition) for p in result.predictions}
     result.followups = suggest_followups(model, result.predictions, parsed.known, result.ruled_out)
     result.referral = recommend(result.predictions[0].condition, parsed.known, result.severity, bool(result.alerts))
+    result.raised_by = _raised_by(result, result.referral.urgency)
+    for escalation in result.escalations:  # only ever raises; see raise_urgency
+        result.referral = raise_urgency(result.referral, escalation.level)
     return result
+
+
+def _raised_by(result: CheckResult, base: str) -> list[Escalation]:
+    """The context rules that lifted the care level above `base` (the level without them)."""
+    return [e for e in result.escalations if URGENCY_ORDER.index(e.level) > URGENCY_ORDER.index(base)]

@@ -280,6 +280,102 @@
    "severity": "mild",
    "expected": "self-care",
    "note": "upset stomach"
+  },
+  {
+   "id": "C01",
+   "symptoms": "fever, cough, body aches",
+   "severity": "mild",
+   "expected": "see a doctor",
+   "note": "mild flu-like but fever for 4 days",
+   "context": {
+    "duration_value": 4,
+    "duration_unit": "days"
+   }
+  },
+  {
+   "id": "C02",
+   "symptoms": "severe headache",
+   "severity": null,
+   "expected": "emergency",
+   "note": "sudden severe headache",
+   "context": {
+    "onset": "sudden"
+   }
+  },
+  {
+   "id": "C03",
+   "symptoms": "chest pain",
+   "severity": "mild",
+   "expected": "emergency",
+   "note": "chest pain rated 9",
+   "context": {
+    "severity_score": 9
+   }
+  },
+  {
+   "id": "C04",
+   "symptoms": "headache",
+   "severity": "mild",
+   "expected": "urgent",
+   "note": "mild-sounding headache rated 9 out of 10",
+   "context": {
+    "severity_score": 9
+   }
+  },
+  {
+   "id": "C05",
+   "symptoms": "vomiting, diarrhea",
+   "severity": "mild",
+   "expected": "see a doctor",
+   "note": "vomiting and diarrhea for 2 days",
+   "context": {
+    "duration_value": 2,
+    "duration_unit": "days"
+   }
+  },
+  {
+   "id": "C06",
+   "symptoms": "sneezing, runny nose",
+   "severity": "mild",
+   "expected": "see a doctor",
+   "note": "cold-like symptoms lasting 10 days",
+   "context": {
+    "duration_value": 10,
+    "duration_unit": "days"
+   }
+  },
+  {
+   "id": "C07",
+   "symptoms": "blurred vision, headache",
+   "severity": "mild",
+   "expected": "urgent",
+   "note": "sudden blurred vision",
+   "context": {
+    "onset": "sudden"
+   }
+  },
+  {
+   "id": "C08",
+   "symptoms": "shortness of breath",
+   "severity": null,
+   "expected": "emergency",
+   "note": "sudden shortness of breath",
+   "context": {
+    "onset": "sudden"
+   }
+  },
+  {
+   "id": "C09",
+   "symptoms": "runny nose, sneezing",
+   "severity": "mild",
+   "expected": "self-care",
+   "note": "negative control: low-risk details must not raise the level",
+   "context": {
+    "duration_value": 1,
+    "duration_unit": "days",
+    "onset": "gradual",
+    "severity_score": 2
+   }
   }
  ]
 }

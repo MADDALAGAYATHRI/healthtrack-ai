@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from healthtrack.context import parse_context
 from healthtrack.ml.model import SymptomModel
 from healthtrack.referrals import URGENCY_LABELS, URGENCY_ORDER
 from healthtrack.service import run_check
@@ -27,6 +28,7 @@ class Vignette:
     severity: str | None
     expected: str  # one of LEVELS: the MINIMUM care level this case needs
     note: str
+    context: dict | None = None  # optional duration_value, duration_unit, onset, severity_score
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,7 @@ class Outcome:
 
 def load_vignettes(path: Path = DEFAULT_PATH) -> list[Vignette]:
     rows = json.loads(Path(path).read_text(encoding="utf-8"))["vignettes"]
-    vignettes = [Vignette(r["id"], r["symptoms"], r.get("severity"), r["expected"], r.get("note", "")) for r in rows]
+    vignettes = [Vignette(r["id"], r["symptoms"], r.get("severity"), r["expected"], r.get("note", ""), r.get("context")) for r in rows]
     for v in vignettes:
         if v.expected not in LEVELS:
             raise ValueError(f"{v.id}: expected must be one of {LEVELS}, got {v.expected!r}")
@@ -54,7 +56,12 @@ def load_vignettes(path: Path = DEFAULT_PATH) -> list[Vignette]:
 
 def evaluate(vignettes: list[Vignette], model: SymptomModel) -> list[Outcome]:
     """Predicted level for each vignette, from the real service layer."""
-    return [Outcome(v, URGENCY_LABELS[run_check(v.symptoms, model, severity=v.severity).urgency]) for v in vignettes]
+    return [
+        Outcome(v, URGENCY_LABELS[
+            run_check(v.symptoms, model, severity=v.severity, context=parse_context(v.context or {})).urgency
+        ])
+        for v in vignettes
+    ]
 
 
 def summarise(outcomes: list[Outcome]) -> dict:

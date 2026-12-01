@@ -520,3 +520,55 @@ def test_delete_all_requires_csrf(client):
 
 def test_footer_links_to_privacy_page(client):
     assert 'href="/privacy"' in client.get("/").get_data(as_text=True)
+
+
+# ---------- duration, onset and severity score ----------
+def test_home_form_has_the_optional_detail_fields(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'name="duration_value"' in html and 'name="duration_unit"' in html
+    assert 'name="severity_score"' in html
+    assert 'name="onset" value="sudden"' in html
+    assert "never less" in html  # tells the user these can only make advice more cautious
+
+
+def test_fever_for_days_raises_the_level_and_the_page_says_why(client):
+    html = post(client, "/check", symptoms="fever, cough, body aches", severity="mild",
+                duration_value="4", duration_unit="days").get_data(as_text=True)
+    assert "Care level raised to see a doctor." in html
+    assert "Raised because: fever for 4 days." in html
+
+
+def test_no_raised_notice_when_the_details_change_nothing(client):
+    html = post(client, "/check", symptoms="sneezing, runny nose", severity="mild", severity_score="2").get_data(as_text=True)
+    assert "Raised because" not in html
+
+
+def test_sudden_severe_headache_shows_the_urgent_banner(client):
+    html = post(client, "/check", symptoms="severe headache", onset="sudden").get_data(as_text=True)
+    assert 'class="urgent" role="alert"' in html
+    assert "A sudden severe headache needs urgent medical assessment." in html
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [("duration_value", "0"), ("duration_value", "abc"), ("severity_score", "11"), ("onset", "soonish"), ("duration_unit", "weeks")],
+)
+def test_invalid_details_are_rejected_and_the_input_is_kept(client, field, value):
+    extra = {field: value}
+    if field == "duration_unit":
+        extra["duration_value"] = "2"
+    response = post(client, "/check", symptoms="headache, nausea", **extra)
+    assert response.status_code == 400
+    html = response.get_data(as_text=True)
+    assert ">headache, nausea</textarea>" in html
+    assert 'role="alert"' in html
+
+
+def test_details_are_carried_into_follow_up_answers(client):
+    html = post(client, "/check", symptoms="fever, cough", duration_value="4", duration_unit="days",
+                onset="gradual", severity_score="6").get_data(as_text=True)
+    assert 'name="duration_value" value="4"' in html
+    assert 'name="onset" value="gradual"' in html and 'name="severity_score" value="6"' in html
+    after = post(client, "/check", symptoms="fever, cough", severity="mild", duration_value="4", duration_unit="days",
+                 answer_no="chills").get_data(as_text=True)
+    assert "Raised because: fever for 4 days" in after  # still applied after an answer

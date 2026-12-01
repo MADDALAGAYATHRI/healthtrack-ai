@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
 
+from healthtrack.context import parse_context
 from healthtrack.ml.model import SymptomModel
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.safety import URGENT_ADVICE
@@ -68,6 +69,9 @@ def result_to_json(result: CheckResult) -> dict:
             "severity": ref.severity,
             "advice": ref.advice,
         }
+    if result.raised_by:
+        payload["raised_because"] = [e.reason for e in result.raised_by]
+    payload["care_level"] = result.urgency
     return payload
 
 
@@ -89,7 +93,10 @@ def create_api_blueprint(model: SymptomModel, limiter: RateLimiter) -> Blueprint
             return error(415, "unsupported_media_type", "Send the request body as application/json.")
         try:
             body = request.get_json(silent=True)
-            result = run_check(symptoms_from_body(body), model, severity=severity_from_body(body))
+            result = run_check(
+                symptoms_from_body(body), model,
+                severity=severity_from_body(body), context=parse_context(body),
+            )
         except SymptomInputError as exc:
             return error(400, "invalid_input", str(exc))
         if not result.ok:

@@ -8,7 +8,7 @@ clinical referral pathway.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from healthtrack.symptoms import SymptomInputError
 
@@ -139,3 +139,10 @@ def recommend(
             also.append((symptom, other))
     return Referral(condition, specialist, severity, severity_from, urgency, _advice(specialist, urgency),
                     also[:MAX_ALSO_RELEVANT])
+
+
+def raise_urgency(referral: Referral, level: str) -> Referral:
+    """The same referral at `level` if that is more urgent; never less urgent than it already is."""
+    if URGENCY_ORDER.index(level) <= URGENCY_ORDER.index(referral.urgency):
+        return referral
+    return replace(referral, urgency=level, advice=_advice(referral.specialist, level))

@@ -14,14 +14,21 @@
   </p>
 {% endif %}
 
-{% if result.alerts %}
+{% if result.urgent_messages %}
   <section class="urgent" role="alert" aria-labelledby="urgent-heading">
     <h2 id="urgent-heading">Get urgent medical help</h2>
     <ul>
-      {% for alert in result.alerts %}<li>{{ alert.message }}</li>{% endfor %}
+      {% for message in result.urgent_messages %}<li>{{ message }}</li>{% endfor %}
     </ul>
     <p class="urgent-advice">{{ urgent_advice }}</p>
   </section>
+{% endif %}
+
+{% if result.raised_by %}
+  <p class="raised" role="status">
+    <strong>Care level raised to {{ urgency_labels[result.urgency] }}.</strong>
+    Raised because: {{ result.raised_by|map(attribute="reason")|join("; ") }}.
+  </p>
 {% endif %}
 
 {% if result.unknown %}
@@ -62,7 +69,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
           <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
-          <input type="hidden" name="severity" value="{{ result.severity or '' }}">
+          {% include "_case_fields.html" %}
           <p class="hint">Sends only your symptom list and these results to Anthropic to write a short plain-language summary.</p>
           <button type="submit" class="secondary-button">Get an AI-generated summary</button>
         </form>
@@ -79,7 +86,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
           <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
-          <input type="hidden" name="severity" value="{{ result.severity or '' }}">
+          {% include "_case_fields.html" %}
           <span class="followup-question">Do you also have <strong>{{ q.symptom }}</strong>?
             <span class="followup-why">Common in {{ q.more_common_in }} ({{ "%.0f"|format(q.more_rate * 100) }}% of cases), less so in {{ q.less_common_in }} ({{ "under 1" if q.less_rate < 0.01 else "%.0f"|format(q.less_rate * 100) }}%).</span>
           </span>

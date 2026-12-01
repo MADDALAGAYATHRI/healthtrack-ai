@@ -137,3 +137,21 @@ def test_api_returns_a_referral_and_validates_severity(api):
     assert body["referral"]["urgency"] == "routine"
     assert predict(api, {"symptoms": ["fever"], "severity": "extreme"}).status_code == 400
     assert predict(api, {"symptoms": ["fever"], "severity": 3}).status_code == 400
+
+
+def test_api_accepts_details_and_explains_what_raised_the_level(api):
+    body = predict(api, {"symptoms": ["fever", "cough"], "severity": "mild", "duration_value": 4,
+                         "duration_unit": "days"}).get_json()
+    assert body["care_level"] == "routine"
+    assert body["raised_because"] == ["fever for 4 days"]
+    assert body["referral"]["urgency"] == "routine"
+
+
+def test_api_without_details_has_no_raised_because(api):
+    body = predict(api, {"symptoms": ["sneezing", "itchy eyes"], "severity": "mild"}).get_json()
+    assert "raised_because" not in body and body["care_level"] == "watch"
+
+
+@pytest.mark.parametrize("extra", [{"onset": "later"}, {"severity_score": 99}, {"duration_value": -1}, {"severity_score": True}])
+def test_api_rejects_invalid_details(api, extra):
+    assert predict(api, {"symptoms": ["fever"], **extra}).status_code == 400

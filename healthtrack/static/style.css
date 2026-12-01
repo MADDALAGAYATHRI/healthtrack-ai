@@ -372,3 +372,20 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
 .danger-button:hover { filter: brightness(.9); }
 .site-footer .footer-links { margin: 1rem 0 0; background: none; border: 0; padding: 0; color: inherit; }
 .footer-links a { color: var(--pine); }
+
+/* ---------- optional episode details ---------- */
+.details { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
+.details legend { font-weight: 650; padding: 0; }
+.details .optional { font-weight: 400; color: var(--muted); font-size: .9rem; }
+.details-grid { display: grid; gap: 1rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); align-items: start; }
+.detail { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: .3rem; }
+.detail label, .detail legend { font-size: .92rem; font-weight: 600; }
+.detail .inline { display: flex; gap: .5rem; }
+.detail input[type="number"], .detail select {
+  font: inherit; padding: .45rem .6rem; border: 1.5px solid var(--muted); border-radius: 6px; background: #fff; color: var(--ink); width: 100%; min-width: 0;
+}
+.detail .inline input { width: 6rem; flex: none; }
+.detail input[type="number"]:focus, .detail select:focus { border-color: var(--pine); box-shadow: 0 0 0 3px var(--pine-light); outline: none; }
+.detail .hint { margin: 0; font-size: .8rem; }
+.raised { background: var(--amber-bg); color: var(--ink); border-left: 4px solid var(--amber); border-radius: 4px; padding: .75rem 1rem; margin: 0 0 1.5rem; }
+.raised strong { color: var(--amber); }

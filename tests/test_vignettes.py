@@ -16,9 +16,9 @@ def outcomes(vignettes, model):
 
 
 # ---------- the vignette set itself ----------
-def test_set_has_forty_unique_cases_with_enough_emergency_and_benign(vignettes):
-    assert len(vignettes) == 40
-    assert len({v.id for v in vignettes}) == 40
+def test_set_has_unique_cases_with_enough_emergency_and_benign(vignettes):
+    assert len(vignettes) >= 40
+    assert len({v.id for v in vignettes}) == len(vignettes)
     by_level = {level: sum(v.expected == level for v in vignettes) for level in LEVELS}
     assert by_level["emergency"] >= 10 and by_level["self-care"] >= 10
     assert all(by_level[level] > 0 for level in LEVELS)
@@ -85,3 +85,10 @@ def test_summary_of_nothing_does_not_divide_by_zero():
 
 def test_default_path_points_at_the_committed_file():
     assert DEFAULT_PATH.exists()
+
+
+def test_context_vignettes_exist_and_are_raised_by_their_details(outcomes):
+    predicted = {o.vignette.id: o.predicted for o in outcomes}
+    assert sum(v.context is not None for v in (o.vignette for o in outcomes)) >= 9
+    assert predicted["C01"] == "see a doctor" and predicted["C04"] == "urgent" and predicted["C08"] == "emergency"
+    assert predicted["C09"] == "self-care"  # low-risk details do not raise the level
