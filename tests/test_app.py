@@ -297,7 +297,7 @@ def test_export_csv_downloads_one_row_per_prediction(client):
     assert response.mimetype == "text/csv"
     assert "healthtrack-saved-results.csv" in response.headers["Content-Disposition"]
     lines = response.get_data(as_text=True).strip().splitlines()
-    assert lines[0] == "id,created_at,symptoms,rank,condition,confidence"
+    assert lines[0] == "id,created_at,symptoms,rank,condition,confidence,episode"
     assert ",Allergic Rhinitis," in lines[1]
 
 
@@ -696,3 +696,105 @@ def test_age_group_is_not_stored_with_a_saved_result(client):
     post(client, "/check", symptoms="cough", age_band="65+")
     client.post("/save", data={"csrf_token": TOKEN, "symptoms": "cough"})
     assert "65+" not in client.get("/saved/export.json").get_data(as_text=True)
+
+
+# ---------- symptom diary ----------
+def save_episode(c, symptoms, episode):
+    return c.post("/save", data={"csrf_token": TOKEN, "symptoms": symptoms, "episode": episode}, follow_redirects=True)
+
+
+def test_saving_with_an_episode_name_opens_its_timeline(client):
+    html = save_episode(client, "fever, body aches, chills", "Flu December").get_data(as_text=True)
+    assert "<h1>Flu December</h1>" in html and "Symptoms by day" in html
+    assert "Top match: Influenza" in html and "Day by day" in html
+
+
+def test_timeline_shows_a_matrix_and_what_changed_between_days(trained, tmp_path):
+    import sqlite3
+
+    app = make_app(trained, tmp_path)
+    c = browser(app)
+    save_episode(c, "fever, body aches, chills", "Flu")
+    save_episode(c, "fever, cough", "flu")  # same episode, different case
+    with sqlite3.connect(tmp_path / "own.db") as conn:  # move the first entry back a day
+        conn.execute("UPDATE saved_results SET created_at = '2026-11-28T09:00:00+00:00' WHERE id = 1")
+    html = c.get("/diary/timeline?name=Flu").get_data(as_text=True)
+    assert html.index("2026-11-28") < html.index(datetime.now(timezone.utc).date().isoformat())
+    assert "New: <strong>cough</strong>" in html and "Not reported today: body aches, chills" in html
+    assert 'class="data-table diary-matrix"' in html and "not reported" in html
+
+
+def test_diary_lists_episodes_and_nav_has_a_link(client):
+    assert "No episodes yet" in client.get("/diary").get_data(as_text=True)
+    save_episode(client, "sneezing, itchy eyes", "Hay fever")
+    page = client.get("/diary").get_data(as_text=True)
+    assert "Hay fever" in page and "1 saved check" in page and 'href="/diary"' in page
+
+
+def test_save_form_offers_existing_episodes_as_suggestions(client):
+    save_episode(client, "sneezing, itchy eyes", "Hay fever")
+    html = post(client, "/check", symptoms="fever, cough").get_data(as_text=True)
+    assert 'name="episode"' in html and '<option value="Hay fever">' in html
+
+
+def test_sessions_cannot_see_each_others_episodes(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_episode(a, "fever, body aches, chills", "Private flu")
+    assert a.get("/diary/timeline?name=Private flu").status_code == 200
+    assert b.get("/diary/timeline?name=Private flu").status_code == 404
+    assert "Private flu" not in b.get("/diary").get_data(as_text=True)
+    assert "Private flu" not in b.get("/saved/export.json").get_data(as_text=True)
+
+
+def test_expired_entries_leave_the_diary(trained, tmp_path):
+    import sqlite3
+
+    app = make_app(trained, tmp_path, RETENTION_DAYS=30)
+    c = browser(app)
+    save_episode(c, "fever, body aches, chills", "Old flu")
+    old = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(timespec="seconds")
+    with sqlite3.connect(tmp_path / "own.db") as conn:
+        conn.execute("UPDATE saved_results SET created_at = ?", (old,))
+    assert c.get("/diary/timeline?name=Old flu").status_code == 404 and "No episodes yet" in c.get("/diary").get_data(as_text=True)
+
+
+def test_delete_all_removes_my_episodes_only(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_episode(a, "fever, body aches, chills", "Mine")
+    save_episode(b, "fever, body aches, chills", "Theirs")
+    a.post("/saved/delete-all", data={"csrf_token": TOKEN, "confirm": "yes"})
+    assert a.get("/diary/timeline?name=Mine").status_code == 404
+    assert b.get("/diary/timeline?name=Theirs").status_code == 200
+
+
+def test_invalid_episode_names_are_rejected_and_nothing_is_saved(client):
+    html = save_episode(client, "fever, body aches, chills", "<script>alert(1)</script>").get_data(as_text=True)
+    assert "Episode names can use" in html and "<script>alert(1)" not in html
+    assert "Nothing saved yet" in client.get("/saved").get_data(as_text=True)
+
+
+def test_timeline_for_an_unknown_or_malformed_name_is_a_404(client):
+    assert client.get("/diary/timeline?name=Nope").status_code == 404
+    assert client.get("/diary/timeline").status_code == 404
+    assert client.get("/diary/timeline?name=<b>x</b>").status_code == 404
+
+
+def test_episode_appears_on_saved_list_detail_and_in_exports(client):
+    save_episode(client, "fever, body aches, chills", "Flu December")
+    assert "Diary: Flu December" in client.get("/saved").get_data(as_text=True)
+    detail_url = re.search(r'href="(/saved/\d+)"', client.get("/saved").get_data(as_text=True)).group(1)
+    assert "Diary episode: Flu December" in client.get(detail_url).get_data(as_text=True)
+    assert client.get("/saved/export.json").get_json()["saved_results"][0]["episode"] == "Flu December"
+    assert client.get("/saved/export.csv").get_data(as_text=True).splitlines()[1].endswith(",Flu December")
+
+
+def test_privacy_page_mentions_the_episode_name(client):
+    assert "diary episode name" in client.get("/privacy").get_data(as_text=True)
+
+
+def test_timeline_title_uses_the_spelling_first_used(client):
+    save_episode(client, "fever, body aches, chills", "Flu December")
+    save_episode(client, "fever, cough", "flu december")
+    assert "<h1>Flu December</h1>" in client.get("/diary/timeline?name=FLU DECEMBER").get_data(as_text=True)

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS saved_results (
     created_at TEXT NOT NULL,
     symptoms TEXT NOT NULL,      -- JSON list of strings
     predictions TEXT NOT NULL,   -- JSON list of {condition, confidence}
-    owner TEXT                   -- anonymous session id; NULL on rows saved before owners existed
+    owner TEXT,                  -- anonymous session id; NULL on rows saved before owners existed
+    episode TEXT                 -- optional diary episode name chosen by the user
 )
 """
 
@@ -38,6 +39,15 @@ class SavedResult:
     created_at: str
     symptoms: list[str]
     predictions: list[Prediction]
+    episode: str | None = None
+
+
+@dataclass(frozen=True)
+class EpisodeSummary:
+    name: str
+    entries: int
+    first: str
+    last: str
 
 
 class ResultStore:
@@ -60,6 +70,8 @@ class ResultStore:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(saved_results)")}
         if "owner" not in columns:
             conn.execute("ALTER TABLE saved_results ADD COLUMN owner TEXT")
+        if "episode" not in columns:
+            conn.execute("ALTER TABLE saved_results ADD COLUMN episode TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_results_owner ON saved_results (owner)")
 
     def _connect(self) -> sqlite3.Connection:
@@ -67,20 +79,37 @@ class ResultStore:
         conn.row_factory = sqlite3.Row
         return conn
 
-    def save(self, owner: str, symptoms: list[str], predictions: list[Prediction]) -> int:
+    def save(
+        self, owner: str, symptoms: list[str], predictions: list[Prediction], episode: str | None = None
+    ) -> int:
         payload = json.dumps([{"condition": p.condition, "confidence": p.confidence} for p in predictions])
         created = self._clock().isoformat(timespec="seconds")
         with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
-                "INSERT INTO saved_results (created_at, symptoms, predictions, owner) VALUES (?, ?, ?, ?)",
-                (created, json.dumps(symptoms), payload, owner),
+                "INSERT INTO saved_results (created_at, symptoms, predictions, owner, episode) VALUES (?, ?, ?, ?, ?)",
+                (created, json.dumps(symptoms), payload, owner, episode),
             )
             return int(cursor.lastrowid)
 
-    def list(self, owner: str) -> list[SavedResult]:
+    def list(self, owner: str, episode: str | None = None) -> list[SavedResult]:
+        """The owner's results, newest first; with `episode`, only that episode (case-insensitive)."""
+        query, args = "SELECT * FROM saved_results WHERE owner = ?", [owner]
+        if episode is not None:
+            query += " AND LOWER(episode) = LOWER(?)"
+            args.append(episode)
         with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT * FROM saved_results WHERE owner = ? ORDER BY id DESC", (owner,)).fetchall()
+            rows = conn.execute(query + " ORDER BY id DESC", args).fetchall()
         return [self._to_result(row) for row in rows]
+
+    def episodes(self, owner: str) -> list[EpisodeSummary]:
+        """The owner's named episodes, most recently used first (names compared case-insensitively)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT MIN(episode) AS name, COUNT(*) AS entries, MIN(created_at) AS first, MAX(created_at) AS last "
+                "FROM saved_results WHERE owner = ? AND episode IS NOT NULL GROUP BY LOWER(episode) ORDER BY last DESC",
+                (owner,),
+            ).fetchall()
+        return [EpisodeSummary(r["name"], r["entries"], r["first"], r["last"]) for r in rows]
 
     def get(self, owner: str, result_id: int) -> SavedResult | None:
         with closing(self._connect()) as conn:
@@ -114,4 +143,5 @@ class ResultStore:
             created_at=row["created_at"],
             symptoms=json.loads(row["symptoms"]),
             predictions=[Prediction(p["condition"], p["confidence"]) for p in json.loads(row["predictions"])],
+            episode=row["episode"],
         )

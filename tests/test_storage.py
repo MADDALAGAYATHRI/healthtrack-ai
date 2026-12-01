@@ -166,3 +166,59 @@ def test_retention_days_accepts_whole_numbers(raw, expected):
 def test_retention_days_rejects_bad_values(raw):
     with pytest.raises(ValueError):
         retention_days(raw)
+
+
+# ---------- diary episodes ----------
+def test_episode_round_trips_and_defaults_to_none(store):
+    a = store.save(A, ["fever"], PREDS, "Flu week")
+    b = store.save(A, ["cough"], PREDS)
+    assert store.get(A, a).episode == "Flu week" and store.get(A, b).episode is None
+
+
+def test_list_can_be_limited_to_one_episode_case_insensitively(store):
+    store.save(A, ["fever"], PREDS, "Flu week")
+    store.save(A, ["cough"], PREDS, "flu WEEK")
+    store.save(A, ["headache"], PREDS, "Migraine")
+    store.save(A, ["rash"], PREDS)
+    assert len(store.list(A, "FLU week")) == 2
+    assert len(store.list(A)) == 4  # no filter lists everything
+
+
+def test_episodes_are_grouped_per_owner_and_most_recent_first(store, clock):
+    store.save(A, ["fever"], PREDS, "Flu")
+    clock.now += timedelta(days=1)
+    store.save(A, ["cough"], PREDS, "flu")
+    clock.now += timedelta(days=1)
+    store.save(A, ["headache"], PREDS, "Migraine")
+    store.save(B, ["rash"], PREDS, "Rash")
+    summaries = store.episodes(A)
+    assert [(e.name, e.entries) for e in summaries] == [("Migraine", 1), ("Flu", 2)]
+    assert summaries[1].first < summaries[1].last
+    assert [e.name for e in store.episodes(B)] == ["Rash"]
+
+
+def test_one_owner_cannot_read_anothers_episode(store):
+    store.save(A, ["fever"], PREDS, "Private")
+    assert store.list(B, "Private") == [] and store.episodes(B) == []
+
+
+def test_migration_adds_the_episode_column_to_a_database_that_only_has_owners(tmp_path, clock):
+    path = tmp_path / "owners_only.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE saved_results (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, "
+            "symptoms TEXT NOT NULL, predictions TEXT NOT NULL, owner TEXT)"
+        )
+        conn.execute("INSERT INTO saved_results (created_at, symptoms, predictions, owner) VALUES (?, ?, ?, ?)",
+                     ("2026-12-01T10:00:00+00:00", '["fever"]', '[{"condition": "Influenza", "confidence": 0.9}]', A))
+    store = ResultStore(path, clock)
+    assert store.list(A)[0].episode is None  # the old row survives
+    assert store.save(A, ["cough"], PREDS, "New") and [e.name for e in store.episodes(A)] == ["New"]
+
+
+def test_expiry_and_delete_all_cover_episodes(store, clock):
+    store.save(A, ["fever"], PREDS, "Flu")
+    clock.now += timedelta(days=31)
+    assert store.purge_expired(30) == 1 and store.episodes(A) == []
+    store.save(A, ["fever"], PREDS, "Flu")
+    assert store.delete_all(A) == 1 and store.episodes(A) == []

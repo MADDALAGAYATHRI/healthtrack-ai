@@ -137,6 +137,9 @@
       <form method="post" action="{{ url_for('save') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
+        <label for="episode" class="episode-label">Add to a diary episode <span class="optional">(optional)</span></label>
+        <input type="text" id="episode" name="episode" maxlength="40" list="episode-list" autocomplete="off" placeholder="e.g. Sore throat, December">
+        <datalist id="episode-list">{% for name in episodes %}<option value="{{ name }}">{% endfor %}</datalist>
         <button type="submit" class="primary">Save result</button>
       </form>
       <button type="button" class="secondary-button" data-print hidden>Print or save as PDF</button>

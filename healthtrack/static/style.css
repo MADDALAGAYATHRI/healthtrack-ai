@@ -410,3 +410,22 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
 .confirm-form .subhead { margin-top: 1.1rem; }
 .confirm-form .tag-list { margin-bottom: .25rem; }
 .hidden-note { margin: 0 0 .75rem; }
+
+/* ---------- diary ---------- */
+.episode-label { display: block; font-size: .85rem; font-weight: 600; margin-top: .75rem; }
+.episode-label .optional { font-weight: 400; color: var(--muted); }
+.actions.stacked input[type="text"] { font: inherit; padding: .5rem .7rem; border: 1.5px solid var(--muted); border-radius: 6px; width: 100%; }
+.actions.stacked input[type="text"]:focus { border-color: var(--pine); box-shadow: 0 0 0 3px var(--pine-light); outline: none; }
+.episode-tag { margin: 0 0 .25rem; font-size: .85rem; }
+.episode-tag a, .episode-name a { color: var(--pine-dark); font-weight: 600; }
+.episode-name { font-family: var(--serif); font-size: 1.2rem; margin: 0; }
+.diary-matrix td { text-align: center; width: 3.2rem; }
+.diary-matrix td.on { background: var(--pine-light); color: var(--pine-dark); font-weight: 700; }
+.diary-matrix td.off { color: var(--muted); }
+.timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; border-left: 3px solid var(--pine-light); padding-left: 1.1rem; }
+.timeline h3 { font-family: var(--serif); font-size: 1.05rem; margin: 0 0 .25rem; }
+.timeline .change { margin: 0 0 .2rem; font-size: .9rem; color: var(--muted); }
+.timeline .entries { margin: .3rem 0 0; padding-left: 1rem; font-size: .92rem; }
+.entry-time { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: .4rem; }
+.entry-top { display: block; font-size: .82rem; color: var(--pine-dark); }
+.diary-matrix th { white-space: nowrap; }

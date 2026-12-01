@@ -39,7 +39,7 @@ def test_csv_has_header_and_one_row_per_prediction():
     rows = list(csv.reader(io.StringIO(to_csv([FLU, ALLERGY]))))
     assert tuple(rows[0]) == CSV_COLUMNS
     assert len(rows) == 1 + 3
-    assert rows[1] == ["1", "2026-12-01T10:00:00+00:00", "fever; chills", "1", "Influenza", "0.9000"]
+    assert rows[1] == ["1", "2026-12-01T10:00:00+00:00", "fever; chills", "1", "Influenza", "0.9000", ""]
 
 
 @pytest.mark.parametrize("dangerous", ["=1+1", "+cmd", "-2+3", "@SUM(A1)", "\tx", "\rx"])
@@ -59,3 +59,10 @@ def test_csv_export_neutralises_injected_cells():
     assert rows[1][2] == "'@SUM(1+1)"
     assert rows[1][4].startswith("'=HYPERLINK")
     assert all(not cell.startswith(("=", "+", "-", "@")) for cell in rows[1])
+
+
+def test_episode_is_exported_and_searchable():
+    named = SavedResult(5, "2026-12-02T09:00:00+00:00", ["cough"], [Prediction("Bronchitis", 0.5)], "Winter cough")
+    assert to_records([named])[0]["episode"] == "Winter cough"
+    assert list(csv.reader(io.StringIO(to_csv([named]))))[1][-1] == "Winter cough"
+    assert [r.id for r in filter_results([FLU, named], "winter")] == [5]

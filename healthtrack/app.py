@@ -13,6 +13,7 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 
 from healthtrack.api import create_api_blueprint
 from healthtrack.context import AGE_BANDS, DURATION_UNITS, ONSETS, parse_context
+from healthtrack.diary import build_timeline, clean_episode
 from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.interpret import interpret
 from healthtrack.privacy import DEFAULT_RETENTION_DAYS, owner_id, retention_days
@@ -108,7 +109,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             "results.html", result=result,
             symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
             urgent_advice=URGENT_ADVICE, ai_enabled=explainer is not None,
-            specialists=CONDITION_SPECIALISTS, urgency_labels=URGENCY_LABELS, **extra,
+            specialists=CONDITION_SPECIALISTS, urgency_labels=URGENCY_LABELS,
+            episodes=[e.name for e in store.episodes(session["owner"])] if "owner" in session else [], **extra,
         )
 
     @app.post("/check")
@@ -160,6 +162,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     def save():
         # Re-run the prediction server-side; never trust scores sent by the browser.
         try:
+            episode = clean_episode(request.form.get("episode"))
             result = run_check(request.form.get("symptoms", ""), model)
         except SymptomInputError as error:
             flash(str(error), "error")
@@ -167,9 +170,24 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not result.ok:
             flash("There is nothing to save because no prediction could be made.", "error")
             return redirect(url_for("index"))
-        store.save(current_owner(), result.known, result.predictions)
+        store.save(current_owner(), result.known, result.predictions, episode)
         flash("Result saved.", "success")
-        return redirect(url_for("saved"))
+        return redirect(url_for("diary_timeline", name=episode) if episode else url_for("saved"))
+
+    @app.get("/diary")
+    def diary():
+        return render_template("diary.html", episodes=store.episodes(current_owner()))
+
+    @app.get("/diary/timeline")
+    def diary_timeline():
+        try:
+            name = clean_episode(request.args.get("name"))
+        except SymptomInputError:
+            abort(404)
+        rows = store.list(current_owner(), name) if name else []
+        if not rows:
+            abort(404)
+        return render_template("timeline.html", name=rows[-1].episode, timeline=build_timeline(rows))  # first-used spelling
 
     @app.get("/saved")
     def saved():

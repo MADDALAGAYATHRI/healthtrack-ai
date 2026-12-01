@@ -4,6 +4,7 @@
 <p class="breadcrumb"><a class="secondary" href="{{ url_for('saved') }}">&larr; All saved results</a></p>
 <section class="intro">
   <h1>Saved result</h1>
+  {% if r.episode %}<p class="episode-tag"><a href="{{ url_for('diary_timeline', name=r.episode) }}">Diary episode: {{ r.episode }}</a></p>{% endif %}
   <p class="symptom-summary">Saved <time datetime="{{ r.created_at }}">{{ r.created_at.replace("T", " ").replace("+00:00", " UTC") }}</time></p>
 </section>
 
