@@ -50,6 +50,17 @@ RED_FLAG_RULES: tuple[RedFlagRule, ...] = (
         frozenset({"high fever", "rash"}),
         "A high fever with a rash can be a sign of a serious infection that needs prompt assessment.",
     ),
+    # Added after the vignette evaluation found these two cases under-triaged (illustrative, not clinical).
+    RedFlagRule(
+        "fever-severe-headache-light",
+        frozenset({"fever", "severe headache", "sensitivity to light"}),
+        "Fever with a severe headache and sensitivity to light can be a sign of meningitis.",
+    ),
+    RedFlagRule(
+        "swelling-wheezing",
+        frozenset({"swelling", "wheezing"}),
+        "Swelling with wheezing can be a sign of a severe allergic reaction.",
+    ),
 )
 
 

@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from healthtrack.symptoms import SymptomInputError
 
 SEVERITY_LEVELS = ("mild", "moderate", "severe")
+URGENCY_ORDER = ("watch", "routine", "soon", "emergency")  # least to most urgent
+URGENCY_LABELS = {"watch": "self-care", "routine": "see a doctor", "soon": "urgent", "emergency": "emergency"}
 # Entering one of these makes the case "severe" whatever the user selected.
 SEVERE_SYMPTOMS = frozenset({"high fever", "severe headache", "chest pain", "shortness of breath"})
 MAX_ALSO_RELEVANT = 2
@@ -126,7 +128,9 @@ def recommend(
     if urgent:
         urgency = "emergency"
     else:
-        urgency = {"severe": "soon", "moderate": "routine"}.get(severity or "", "watch")
+        # Only an explicit "mild" earns self-care. Not saying how bad it is must not read as mild
+        # (found by the vignette evaluation). Illustrative, not clinical.
+        urgency = {"severe": "soon", "moderate": "routine", "mild": "watch"}.get(severity or "", "routine")
 
     also: list[tuple[str, Specialist]] = []
     for symptom in symptoms:

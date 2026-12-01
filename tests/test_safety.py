@@ -59,3 +59,8 @@ def test_alert_is_raised_even_when_the_model_declines_to_predict():
     result = run_check("chest pain, short of breath", flat)
     assert not result.ok
     assert [alert.id for alert in result.alerts] == ["chest-pain-breathless"]
+
+
+def test_rules_added_after_the_vignette_evaluation_are_present():
+    ids = {rule.id for rule in RED_FLAG_RULES}
+    assert {"fever-severe-headache-light", "swelling-wheezing"} <= ids

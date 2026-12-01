@@ -32,6 +32,14 @@ class CheckResult:
     def ok(self) -> bool:
         return bool(self.predictions)
 
+    @property
+    def urgency(self) -> str:
+        """Overall care level. A red flag wins even with no prediction; when nothing could be
+        assessed we advise seeing a doctor rather than implying all is well."""
+        if self.alerts:
+            return "emergency"
+        return self.referral.urgency if self.referral else "routine"
+
 
 def top_reasons(model: SymptomModel, symptoms: list[str], condition: str) -> list[str]:
     """The entered symptoms that most support `condition` (positive contributions only)."""

@@ -51,7 +51,7 @@ def test_severe_symptoms_override_the_selection():
         ("severe", "soon", "See a Neurologist soon"),
         ("moderate", "routine", "refer you to a Neurologist"),
         ("mild", "watch", "keep an eye on it"),
-        (None, "watch", "keep an eye on it"),
+        (None, "routine", "refer you to a Neurologist"),  # unknown severity is not treated as mild
     ],
 )
 def test_urgency_and_advice_follow_severity(severity, urgency, phrase):
