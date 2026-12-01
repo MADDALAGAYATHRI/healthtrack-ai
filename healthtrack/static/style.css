@@ -389,3 +389,13 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
 .detail .hint { margin: 0; font-size: .8rem; }
 .raised { background: var(--amber-bg); color: var(--ink); border-left: 4px solid var(--amber); border-radius: 4px; padding: .75rem 1rem; margin: 0 0 1.5rem; }
 .raised strong { color: var(--amber); }
+
+/* ---------- reliability chart (native <meter>, no inline styles) ---------- */
+.reliability meter { width: 7rem; vertical-align: middle; }
+.reliability meter.meter-right::-webkit-meter-optimum-value,
+.reliability meter.meter-right::-webkit-meter-suboptimum-value,
+.reliability meter.meter-right::-webkit-meter-even-less-good-value { background: var(--amber); }
+.reliability meter.meter-right::-moz-meter-bar { background: var(--amber); }
+.reliability .num { font-variant-numeric: tabular-nums; margin-left: .4rem; font-size: .85rem; }
+.subhead { font-family: var(--serif); font-size: 1.05rem; margin: 1.25rem 0 .25rem; }
+.caveat-note { margin: 1rem 0 0; }

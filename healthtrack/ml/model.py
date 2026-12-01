@@ -9,6 +9,8 @@ from typing import Iterable
 import joblib
 import numpy as np
 
+from healthtrack.ml.calibration import MIN_SYMPTOMS_FOR_UNUSUAL, best_fit_score, temper
+
 # Conditions below this probability are not worth showing.
 DISPLAY_FLOOR = 0.05
 # If even the best condition is below this, we decline to suggest anything.
@@ -28,6 +30,14 @@ class NoPredictionError(PredictionError):
     """The model is not confident enough to suggest any condition."""
 
 
+class UnusualCombinationError(PredictionError):
+    """The symptoms together fit none of the known conditions well, so we do not rank anything."""
+
+
+class StaleModelError(Exception):
+    """The saved model file predates calibration and must be retrained."""
+
+
 @dataclass(frozen=True)
 class Prediction:
     condition: str
@@ -37,8 +47,12 @@ class Prediction:
 class SymptomModel:
     """A trained estimator plus the symptom vocabulary it was trained on."""
 
-    def __init__(self, estimator, symptoms: list[str]):
+    def __init__(
+        self, estimator, symptoms: list[str], temperature: float = 1.0, unusual_threshold: float | None = None
+    ):
         self._estimator = estimator
+        self.temperature = temperature  # probability calibration, 1.0 = none (see ml/calibration.py)
+        self.unusual_threshold = unusual_threshold  # best-fit scores below this are "unusual"; None = check off
         self.symptoms = list(symptoms)
         self._index = {symptom: i for i, symptom in enumerate(self.symptoms)}
 
@@ -78,7 +92,8 @@ class SymptomModel:
                 "None of those symptoms are in our database yet. Try common terms such as fever, cough or headache."
             )
 
-        probabilities = self._apply_absent(self._estimator.predict_proba(row)[0], absent)
+        self._check_not_unusual(symptoms)
+        probabilities = temper(self._apply_absent(self._estimator.predict_proba(row)[0], absent), self.temperature)
         ranked = sorted(
             (Prediction(str(c), float(p)) for c, p in zip(self._estimator.classes_, probabilities)),
             key=lambda pred: pred.confidence,
@@ -90,6 +105,18 @@ class SymptomModel:
                 "Try adding more symptoms, or speak to a healthcare provider."
             )
         return [p for p in ranked if p.confidence >= DISPLAY_FLOOR][:top_k]
+
+    def _check_not_unusual(self, symptoms: list[str]) -> None:
+        """Decline to rank when two or more symptoms together fit no condition well (illustrative guard)."""
+        presence = self._presence()
+        columns = [self._index[s] for s in dict.fromkeys(symptoms) if s in self._index]
+        if self.unusual_threshold is None or presence is None or len(columns) < MIN_SYMPTOMS_FOR_UNUSUAL:
+            return
+        if best_fit_score(presence, columns) < self.unusual_threshold:
+            raise UnusualCombinationError(
+                "This combination of symptoms is unusual for the conditions this demo knows about, "
+                "so we won't rank any. Please speak to a healthcare provider about all of your symptoms."
+            )
 
     def _presence(self) -> np.ndarray | None:
         """P(symptom present | condition) from the training counts, one row per condition.
@@ -149,9 +176,14 @@ class SymptomModel:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump({"estimator": self._estimator, "symptoms": self.symptoms}, path)
+        joblib.dump({
+            "estimator": self._estimator, "symptoms": self.symptoms,
+            "temperature": self.temperature, "unusual_threshold": self.unusual_threshold,
+        }, path)
 
     @classmethod
     def load(cls, path: Path) -> "SymptomModel":
         payload = joblib.load(path)
-        return cls(payload["estimator"], payload["symptoms"])
+        if "temperature" not in payload:
+            raise StaleModelError(f"{path} was saved before calibration existed; retrain it.")
+        return cls(payload["estimator"], payload["symptoms"], payload["temperature"], payload["unusual_threshold"])

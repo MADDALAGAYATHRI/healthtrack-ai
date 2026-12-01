@@ -78,6 +78,38 @@ def load_metrics(path: str | Path) -> dict | None:
         return None
 
 
+@dataclass(frozen=True)
+class ReliabilityRow:
+    label: str  # e.g. "70-80%"
+    count: int
+    said: float  # mean confidence the model gave
+    right: float  # how often its top pick was correct
+
+    @property
+    def gap(self) -> float:
+        return self.right - self.said
+
+
+def reliability_rows(table: list[dict]) -> list[ReliabilityRow]:
+    """Non-empty confidence bins, lowest confidence first."""
+    return [
+        ReliabilityRow(f"{round(r['low'] * 100)}-{round(r['high'] * 100)}%", r["count"], r["mean_confidence"], r["accuracy"])
+        for r in table if r["count"]
+    ]
+
+
+def build_calibration(calibration: dict | None) -> dict | None:
+    """View data for the reliability section; None for reports from before calibration existed."""
+    if not calibration:
+        return None
+    return {
+        "report": calibration,
+        "selected_rows": reliability_rows(calibration["reliability"][calibration["selected"]]),
+        "uncalibrated_rows": reliability_rows(calibration["reliability"]["uncalibrated"]),
+        "unusual": calibration.get("unusual_combination"),
+    }
+
+
 def build_insights(metrics: dict | None) -> dict | None:
     """View data for the template; None means "no report yet"."""
     if not metrics:
@@ -96,4 +128,5 @@ def build_insights(metrics: dict | None) -> dict | None:
             scenario: matrix_rows(evaluation[scenario]) for scenario in ("partial_reporting", "full_reporting")
         } if evaluation else {},
         "labels": evaluation["full_reporting"]["labels"] if evaluation else [],
+        "calibration": build_calibration(metrics.get("calibration")),
     }

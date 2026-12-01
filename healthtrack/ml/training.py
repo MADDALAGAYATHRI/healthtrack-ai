@@ -23,8 +23,18 @@ from sklearn.metrics import accuracy_score, log_loss
 from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import BernoulliNB, MultinomialNB
 
+from healthtrack.ml.calibration import (
+    BINS,
+    MIN_SYMPTOMS_FOR_UNUSUAL,
+    best_fit_scores,
+    calibration_scores,
+    fit_temperature,
+    fit_unusual_threshold,
+    reliability_table,
+    temper,
+)
 from healthtrack.ml.evaluation import condition_report
-from healthtrack.ml.model import SymptomModel
+from healthtrack.ml.model import StaleModelError, SymptomModel
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_PATH = ROOT / "data" / "symptom_data.csv"
@@ -35,6 +45,9 @@ RANDOM_SEED = 42
 TEST_SIZE = 0.2
 DROP_PROBABILITY = 0.3  # chance a present symptom goes unreported in the partial-reporting test
 LABEL_COLUMN = "condition"
+CALIBRATION_FOLDS = 5
+UNUSUAL_QUANTILE = 0.01  # flag roughly this share of realistic training inputs as "unusual"
+RANDOM_COMBINATIONS = 2000  # random symptom sets used to measure how many the guard catches
 
 
 def candidate_estimators() -> dict[str, object]:
@@ -83,6 +96,85 @@ def _scores(estimator, x: np.ndarray, y: np.ndarray) -> dict[str, float]:
     }
 
 
+def out_of_fold_probabilities(make_estimator, x: np.ndarray, y: np.ndarray, degraded: np.ndarray) -> np.ndarray:
+    """Probabilities for every training row from models that never saw that row, predicting from the
+    `degraded` (partial-reporting) version of it: the situation the app is really used in."""
+    from sklearn.model_selection import StratifiedKFold
+
+    folds = StratifiedKFold(CALIBRATION_FOLDS, shuffle=True, random_state=RANDOM_SEED)
+    out = None
+    for fit_rows, held_rows in folds.split(x, y):
+        model = make_estimator().fit(x[fit_rows], y[fit_rows])
+        if out is None:
+            out = np.zeros((len(y), len(model.classes_)))
+        out[held_rows] = model.predict_proba(degraded[held_rows])
+    return out
+
+
+def calibrate_and_guard(
+    name: str, fitted, x_train, y_train, x_test, y_test, x_partial
+) -> tuple[float, float | None, dict]:
+    """Fit temperature scaling and the unusual-combination threshold on the TRAINING split only,
+    judge them on the held-out test split, and return (temperature to use, threshold, report)."""
+    classes = fitted.classes_
+    degraded_train = drop_symptoms(x_train, np.random.default_rng(RANDOM_SEED + 1), DROP_PROBABILITY)
+    fitted_t = fit_temperature(
+        out_of_fold_probabilities(lambda: candidate_estimators()[name], x_train, y_train, degraded_train), y_train, classes
+    )
+
+    scenarios = {"partial_reporting": x_partial, "full_reporting": x_test}
+    scores = {
+        scenario: {
+            "uncalibrated": calibration_scores(fitted.predict_proba(x), y_test, classes),
+            "calibrated": calibration_scores(temper(fitted.predict_proba(x), fitted_t), y_test, classes),
+        }
+        for scenario, x in scenarios.items()
+    }
+    # Keep whichever has the lower log loss on partial reporting, how the app is used.
+    selected = (
+        "calibrated"
+        if scores["partial_reporting"]["calibrated"]["log_loss"] < scores["partial_reporting"]["uncalibrated"]["log_loss"]
+        else "uncalibrated"
+    )
+    temperature = fitted_t if selected == "calibrated" else 1.0
+    probabilities = fitted.predict_proba(x_partial)
+    report = {
+        "method": "temperature scaling",
+        "fitted_on": f"{CALIBRATION_FOLDS}-fold out-of-fold predictions on the training split, symptoms randomly hidden",
+        "fitted_temperature": round(fitted_t, 4),
+        "temperature_used": round(temperature, 4),
+        "selected": selected,
+        "selection_rule": "lower log loss on the partial-reporting test split",
+        "scores": scores,
+        "bins": BINS,
+        "reliability": {
+            "scenario": "partial_reporting",
+            "uncalibrated": reliability_table(probabilities, y_test, classes),
+            "calibrated": reliability_table(temper(probabilities, fitted_t), y_test, classes),
+        },
+        "caveat": "Calibrated to the synthetic data generator, not to real patients.",
+    }
+
+    threshold = None
+    if hasattr(fitted, "feature_count_"):  # the guard needs Naive Bayes counts
+        presence = (fitted.feature_count_ + 1) / (fitted.class_count_[:, None] + 2)
+        threshold = fit_unusual_threshold(presence, degraded_train, UNUSUAL_QUANTILE)
+        rng = np.random.default_rng(RANDOM_SEED + 2)
+        random_sets = np.zeros((RANDOM_COMBINATIONS, x_train.shape[1]))
+        for row in random_sets:
+            row[rng.choice(x_train.shape[1], size=rng.integers(2, 6), replace=False)] = 1
+        report["unusual_combination"] = {
+            "score": "best-fitting condition's mean log P(symptom present | condition), for 2+ symptoms",
+            "quantile": UNUSUAL_QUANTILE,
+            "threshold": round(threshold, 4),
+            "min_symptoms": MIN_SYMPTOMS_FOR_UNUSUAL,
+            "flagged_realistic_test_inputs": round(float(np.mean(best_fit_scores(presence, x_partial) < threshold)), 4),
+            "flagged_random_combinations": round(float(np.mean(best_fit_scores(presence, random_sets) < threshold)), 4),
+            "random_combinations_tested": RANDOM_COMBINATIONS,
+        }
+    return temperature, threshold, report
+
+
 def train_and_evaluate(
     data_path: Path = DEFAULT_DATA_PATH,
     model_path: Path = DEFAULT_MODEL_PATH,
@@ -112,8 +204,11 @@ def train_and_evaluate(
         "full_reporting": condition_report(fitted[best_name], x_test, y_test),
         "partial_reporting": condition_report(fitted[best_name], x_partial, y_test),
     }
+    temperature, unusual_threshold, calibration = calibrate_and_guard(
+        best_name, fitted[best_name], x_train, y_train, x_test, y_test, x_partial
+    )
     final = candidate_estimators()[best_name].fit(features, labels)
-    SymptomModel(final, symptoms).save(model_path)
+    SymptomModel(final, symptoms, temperature, unusual_threshold).save(model_path)
 
     report = {
         "selected_model": best_name,
@@ -127,6 +222,7 @@ def train_and_evaluate(
         "sklearn_version": sklearn.__version__,
         "candidates": results,
         "evaluation": evaluation,
+        "calibration": calibration,
     }
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -135,8 +231,12 @@ def train_and_evaluate(
 
 def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> SymptomModel:
     """Load the saved model, training it first if it does not exist yet."""
-    if not Path(model_path).exists():
-        train_and_evaluate(model_path=model_path)
+    if Path(model_path).exists():
+        try:
+            return SymptomModel.load(model_path)
+        except StaleModelError:
+            pass  # saved before calibration existed: retrain below
+    train_and_evaluate(model_path=model_path)
     return SymptomModel.load(model_path)
 
 

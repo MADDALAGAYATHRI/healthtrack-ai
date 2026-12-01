@@ -572,3 +572,25 @@ def test_details_are_carried_into_follow_up_answers(client):
     after = post(client, "/check", symptoms="fever, cough", severity="mild", duration_value="4", duration_unit="days",
                  answer_no="chills").get_data(as_text=True)
     assert "Raised because: fever for 4 days" in after  # still applied after an answer
+
+
+# ---------- calibration and unusual combinations ----------
+def test_model_page_shows_the_reliability_table_and_its_caveat(client):
+    html = client.get("/model").get_data(as_text=True)
+    assert "Are the confidence scores reliable?" in html
+    assert "Expected calibration error" in html and "Temperature" in html
+    assert 'class="data-table reliability"' in html and "<meter" in html
+    assert "not to real patients" in html or "synthetic data generator" in html
+    assert "Unusual symptom combinations" in html and "coarse guard" in html
+    assert "style=" not in html  # still no inline styles
+
+
+def test_unusual_combination_page_explains_and_does_not_rank(client):
+    html = post(client, "/check", symptoms="nosebleed, itching, loss of smell").get_data(as_text=True)
+    assert "unusual" in html and "Top match" not in html
+    assert "Save result" not in html
+
+
+def test_unusual_combination_through_the_api_is_a_422(client):
+    r = client.post("/api/predict", json={"symptoms": ["nosebleed", "itching", "loss of smell"]})
+    assert r.status_code == 422 and "unusual" in r.get_json()["message"]
