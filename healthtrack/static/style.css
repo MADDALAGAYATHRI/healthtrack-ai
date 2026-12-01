@@ -163,6 +163,8 @@ a.secondary { color: var(--pine); font-weight: 600; }
 .prediction-card.tier-high:first-child { grid-column: 1 / -1; background: linear-gradient(120deg, var(--surface), var(--pine-light)); }
 .prediction-card.tier-high:first-child .condition { font-size: 1.5rem; }
 .tier-label { display: block; font-size: .8rem; color: var(--muted); margin-top: .45rem; }
+.reasons { margin: .35rem 0 0; font-size: .9rem; color: var(--muted); }
+.reasons strong { color: var(--ink); font-weight: 600; }
 .prediction-card {
   padding: 1.1rem 1.25rem; background: var(--surface); border: 1px solid var(--rule); border-left-width: 5px;
   border-radius: 8px; box-shadow: var(--shadow);

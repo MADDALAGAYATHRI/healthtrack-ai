@@ -119,3 +119,35 @@ def test_model_round_trips_through_disk(model, tmp_path):
     reloaded = SymptomModel.load(path)
     assert reloaded.symptoms == model.symptoms
     assert reloaded.predict(["cough", "fever"]) == model.predict(["cough", "fever"])
+
+
+# ---------- explanations ----------
+def test_explain_ranks_contributions_in_descending_order(model):
+    pairs = model.explain(["fever", "body aches", "chills", "sore throat"], "Influenza")
+    weights = [weight for _, weight in pairs]
+    assert weights == sorted(weights, reverse=True)
+    assert pairs[0][0] in {"chills", "body aches", "fever"}
+
+
+def test_explain_only_uses_entered_known_symptoms(model):
+    entered = ["fever", "chills", "toothache", "fever"]
+    pairs = model.explain(entered, "Influenza")
+    symptoms = [s for s, _ in pairs]
+    assert sorted(symptoms) == ["chills", "fever"]  # unknown dropped, duplicate collapsed
+
+
+def test_explain_gives_negative_weight_to_symptoms_that_point_elsewhere(model):
+    pairs = dict(model.explain(["sneezing", "itchy eyes"], "Influenza"))
+    assert all(weight < 0 for weight in pairs.values())
+
+
+def test_explain_rejects_unknown_condition(model):
+    with pytest.raises(ValueError):
+        model.explain(["fever"], "Not A Condition")
+
+
+def test_explain_returns_empty_for_estimators_without_log_probs():
+    class NoLogProbs:
+        classes_ = np.array(["A"])
+
+    assert SymptomModel(NoLogProbs(), ["fever"]).explain(["fever"], "A") == []

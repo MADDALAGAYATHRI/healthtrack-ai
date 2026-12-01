@@ -24,6 +24,8 @@
           <meter min="0" max="1" value="{{ '%.3f'|format(p.confidence) }}"
                  aria-label="Confidence for {{ p.condition }}">{{ "%.0f"|format(p.confidence * 100) }}%</meter>
           <span class="tier-label">{{ {"high": "Strong match", "medium": "Possible match", "low": "Weak match"}[tier] }}</span>
+          {% set why = result.reasons.get(p.condition) %}
+          {% if why %}<p class="reasons">Mostly because of: <strong>{{ why|join(", ") }}</strong></p>{% endif %}
         </li>
       {% endfor %}
     </ol>

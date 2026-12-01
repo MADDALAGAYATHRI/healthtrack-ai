@@ -165,3 +165,9 @@ def test_unknown_route_renders_friendly_404(client):
     response = client.get("/missing")
     assert response.status_code == 404
     assert "Page not found" in response.get_data(as_text=True)
+
+
+def test_results_page_explains_each_condition(client):
+    html = post(client, "/check", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert "Mostly because of:" in html
+    assert re.search(r"Mostly because of: <strong>[a-z ,]*chills", html)

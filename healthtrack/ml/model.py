@@ -86,6 +86,32 @@ class SymptomModel:
             )
         return [p for p in ranked if p.confidence >= DISPLAY_FLOOR][:top_k]
 
+    def explain(self, symptoms: Iterable[str], condition: str) -> list[tuple[str, float]]:
+        """Rank the entered symptoms by how strongly each one points to `condition`.
+
+        Naive Bayes adds log P(symptom | condition) to a condition's score for every
+        entered symptom. The contribution is that term minus the log of the average
+        P(symptom | other condition): a log-likelihood ratio where > 0 means the
+        symptom favours `condition` over a typical alternative. Unknown symptoms are
+        ignored. Returns [] for estimators without per-feature log probabilities.
+        """
+        log_probs = getattr(self._estimator, "feature_log_prob_", None)
+        if log_probs is None:
+            return []
+        conditions = self.conditions
+        if condition not in conditions:
+            raise ValueError(f"Unknown condition: {condition}")
+        row = conditions.index(condition)
+        others = np.delete(np.exp(log_probs), row, axis=0)
+        ratios = log_probs[row] - np.log(others.mean(axis=0))
+
+        pairs = [
+            (symptom, float(ratios[self._index[symptom]]))
+            for symptom in dict.fromkeys(symptoms)  # de-duplicate, keep order
+            if symptom in self._index
+        ]
+        return sorted(pairs, key=lambda pair: pair[1], reverse=True)
+
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump({"estimator": self._estimator, "symptoms": self.symptoms}, path)
