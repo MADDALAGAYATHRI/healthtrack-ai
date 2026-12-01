@@ -9,6 +9,7 @@ from pathlib import Path
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 
+from healthtrack.followup import apply_answer
 from healthtrack.ml.training import DEFAULT_MODEL_PATH, ensure_model
 from healthtrack.service import SymptomInputError, run_check
 from healthtrack.storage import ResultStore
@@ -73,12 +74,15 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.post("/check")
     def check():
-        raw = request.form.get("symptoms", "")
+        raw, ruled_out = apply_answer(request.form, model.vocabulary)
         try:
-            result = run_check(raw, model)
+            result = run_check(raw, model, ruled_out)
         except SymptomInputError as error:
             return render_form(raw, str(error)), 400
-        return render_template("results.html", result=result, symptoms_value=", ".join(result.known))
+        return render_template(
+            "results.html", result=result,
+            symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
+        )
 
     @app.post("/save")
     def save():

@@ -29,6 +29,31 @@
         </li>
       {% endfor %}
     </ol>
+
+    {% if result.followups %}
+    <section class="followups" aria-labelledby="followup-heading">
+      <h2 id="followup-heading">Help narrow it down</h2>
+      <p class="hint">These symptoms best separate your top matches. Answering re-checks your result.</p>
+      {% for symptom in result.followups %}
+        <form method="post" action="{{ url_for('check') }}" class="followup">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
+          <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
+          <span class="followup-question">Do you also have <strong>{{ symptom }}</strong>?</span>
+          <span class="followup-answers">
+            <button type="submit" name="answer_yes" value="{{ symptom }}" class="answer-yes"
+                    aria-label="Yes, I have {{ symptom }}">Yes</button>
+            <button type="submit" name="answer_no" value="{{ symptom }}" class="answer-no"
+                    aria-label="No, I don't have {{ symptom }}">No</button>
+          </span>
+        </form>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if result.ruled_out %}
+      <p class="ruled-out">Ruled out: {{ result.ruled_out|join(", ") }}</p>
+    {% endif %}
+
     <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
   </div>
 

@@ -86,6 +86,17 @@ class SymptomModel:
             )
         return [p for p in ranked if p.confidence >= DISPLAY_FLOOR][:top_k]
 
+    def symptom_likelihoods(self, conditions: list[str]) -> np.ndarray | None:
+        """P(symptom | condition) as one row per condition (columns follow self.symptoms).
+
+        Returns None for estimators without per-feature log probabilities.
+        """
+        log_probs = getattr(self._estimator, "feature_log_prob_", None)
+        if log_probs is None:
+            return None
+        rows = [self.conditions.index(condition) for condition in conditions]
+        return np.exp(log_probs[rows])
+
     def explain(self, symptoms: Iterable[str], condition: str) -> list[tuple[str, float]]:
         """Rank the entered symptoms by how strongly each one points to `condition`.
 

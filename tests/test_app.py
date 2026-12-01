@@ -171,3 +171,23 @@ def test_results_page_explains_each_condition(client):
     html = post(client, "/check", symptoms="fever, body aches, chills").get_data(as_text=True)
     assert "Mostly because of:" in html
     assert re.search(r"Mostly because of: <strong>[a-z ,]*chills", html)
+
+
+# ---------- follow-up questions ----------
+def test_results_page_offers_follow_up_questions(client):
+    html = post(client, "/check", symptoms="fever, cough").get_data(as_text=True)
+    assert "Help narrow it down" in html
+    assert 'name="answer_yes" value="chills"' in html
+
+
+def test_answering_yes_reruns_prediction_with_symptom_added(client):
+    html = post(client, "/check", symptoms="fever, cough", answer_yes="chills").get_data(as_text=True)
+    assert "Based on: fever, cough, chills" in html
+    assert re.search(r"Influenza</span>\s*<span class=\"score\">9\d%", html)
+
+
+def test_answering_no_rules_symptom_out_and_stops_asking(client):
+    html = post(client, "/check", symptoms="fever, cough", answer_no="chills").get_data(as_text=True)
+    assert "Ruled out: chills" in html
+    assert 'name="answer_yes" value="chills"' not in html
+    assert 'name="ruled_out" value="chills"' in html
