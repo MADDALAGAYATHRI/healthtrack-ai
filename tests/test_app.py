@@ -661,3 +661,38 @@ def test_confirm_step_requires_csrf_and_rejects_script_text(client):
 def test_negating_a_red_flag_symptom_cannot_hide_a_red_flag_the_user_also_entered(client):
     html = post(client, "/check", symptoms="chest pain, shortness of breath, no chest pain", confirmed="yes").get_data(as_text=True)
     assert 'class="urgent" role="alert"' in html  # still treated as present
+
+
+# ---------- age group ----------
+def test_home_form_offers_an_age_group_that_can_be_skipped(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'name="age_band"' in html and "Prefer not to say" in html
+    for band in ("under 1", "1-17", "18-64", "65+"):
+        assert f'value="{band}"' in html
+    assert "never less" in html
+
+
+def test_infant_result_raises_the_level_lists_why_and_hides_unlikely_conditions(client):
+    html = post(client, "/check", symptoms="headache, dizziness, fatigue", severity="mild", age_band="under 1").get_data(as_text=True)
+    assert "Raised because: any symptom in a baby under 1" in html
+    assert "Not shown for this age group" in html and "Hypertension" in html.split("Not shown for this age group")[1][:200]
+    assert "The other scores are unchanged" in html
+
+
+def test_age_group_is_carried_through_the_confirm_step_and_follow_ups(client):
+    confirm = post(client, "/check", symptoms="no chills, cough", age_band="65+").get_data(as_text=True)
+    assert 'name="age_band" value="65+"' in confirm
+    html = post(client, "/check", symptoms="no chills, fever, cough", confirmed="yes", age_band="65+", severity="mild").get_data(as_text=True)
+    assert "Raised because: any symptom at age 65 or over" in html
+    assert 'name="age_band" value="65+"' in html  # still there for the next follow-up answer
+
+
+def test_invalid_age_group_is_rejected(client):
+    response = post(client, "/check", symptoms="cough", age_band="teenager")
+    assert response.status_code == 400 and "age group" in response.get_data(as_text=True)
+
+
+def test_age_group_is_not_stored_with_a_saved_result(client):
+    post(client, "/check", symptoms="cough", age_band="65+")
+    client.post("/save", data={"csrf_token": TOKEN, "symptoms": "cough"})
+    assert "65+" not in client.get("/saved/export.json").get_data(as_text=True)

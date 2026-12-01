@@ -100,9 +100,12 @@
       {% endfor %}
     </section>
     {% elif result.predictions|length == 1 %}
-      <p class="ruled-out">Only one condition matches well, so there is nothing left to narrow down.</p>
+      <p class="ruled-out">Only one condition is left to consider, so there is nothing left to narrow down.</p>
     {% endif %}
 
+    {% if result.hidden %}
+      <p class="hint hidden-note">Not shown for this age group (an illustrative rule, not a medical one): {{ result.hidden|join(", ") }}. The other scores are unchanged.</p>
+    {% endif %}
     <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
   </div>
 

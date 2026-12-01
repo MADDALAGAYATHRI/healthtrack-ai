@@ -376,6 +376,66 @@
     "onset": "gradual",
     "severity_score": 2
    }
+  },
+  {
+   "id": "A01",
+   "symptoms": "cough",
+   "severity": "mild",
+   "expected": "see a doctor",
+   "note": "mild cough in a baby under 1",
+   "context": {
+    "age_band": "under 1"
+   }
+  },
+  {
+   "id": "A02",
+   "symptoms": "fever",
+   "severity": "mild",
+   "expected": "urgent",
+   "note": "fever in a baby under 1",
+   "context": {
+    "age_band": "under 1"
+   }
+  },
+  {
+   "id": "A03",
+   "symptoms": "wheezing, cough",
+   "severity": "mild",
+   "expected": "emergency",
+   "note": "wheezing in a baby under 1",
+   "context": {
+    "age_band": "under 1"
+   }
+  },
+  {
+   "id": "A04",
+   "symptoms": "chest pain",
+   "severity": "mild",
+   "expected": "emergency",
+   "note": "chest pain at 65+",
+   "context": {
+    "age_band": "65+"
+   }
+  },
+  {
+   "id": "A05",
+   "symptoms": "headache",
+   "severity": "mild",
+   "expected": "see a doctor",
+   "note": "mild headache at 65+",
+   "context": {
+    "age_band": "65+"
+   }
+  },
+  {
+   "id": "A06",
+   "symptoms": "headache",
+   "severity": "mild",
+   "expected": "self-care",
+   "note": "negative control: same headache at 18-64",
+   "context": {
+    "age_band": "18-64"
+   }
   }
  ]
 }

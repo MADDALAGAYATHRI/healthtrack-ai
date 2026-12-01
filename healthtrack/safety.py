@@ -89,17 +89,20 @@ class ContextRule:
     onset: str | None = None
     min_hours: int | None = None
     min_score: int | None = None
+    age_band: str | None = None
 
     def __post_init__(self) -> None:
         if self.level not in RAISABLE_LEVELS:
             raise ValueError(f"{self.id}: level must be one of {RAISABLE_LEVELS}")
-        if self.onset is None and self.min_hours is None and self.min_score is None:
-            raise ValueError(f"{self.id}: a context rule needs an onset, duration or score condition")
+        if self.onset is None and self.min_hours is None and self.min_score is None and self.age_band is None:
+            raise ValueError(f"{self.id}: a context rule needs an onset, duration, score or age condition")
 
     def applies(self, symptoms: set[str], context: CaseContext) -> bool:
         if not self.all_of <= symptoms or (self.any_of and not self.any_of & symptoms):
             return False
         if self.onset is not None and context.onset != self.onset:
+            return False
+        if self.age_band is not None and context.age_band != self.age_band:
             return False
         if self.min_hours is not None and (context.duration_hours or 0) < self.min_hours:
             return False
@@ -132,6 +135,16 @@ CONTEXT_RULES: tuple[ContextRule, ...] = (
     ContextRule("vomiting-diarrhea-two-days", "routine", "vomiting or diarrhea for {duration}",
                 any_of=frozenset({"vomiting", "diarrhea"}), min_hours=48),
     ContextRule("lasting-a-week", "routine", "symptoms lasting {duration}", min_hours=24 * 7),
+    # Age: only ever raise caution at the extremes of age (illustrative, not clinical).
+    ContextRule("infant-any-symptom", "routine", "any symptom in a baby under 1", age_band="under 1"),
+    ContextRule("infant-fever", "soon", "fever in a baby under 1", any_of=FEVER, age_band="under 1"),
+    ContextRule("infant-vomiting-diarrhea", "soon", "vomiting or diarrhea in a baby under 1",
+                any_of=frozenset({"vomiting", "diarrhea"}), age_band="under 1"),
+    ContextRule("infant-breathing", "emergency", "breathing difficulty in a baby under 1",
+                any_of=frozenset({"shortness of breath", "wheezing"}), age_band="under 1"),
+    ContextRule("older-any-symptom", "routine", "any symptom at age 65 or over", age_band="65+"),
+    ContextRule("older-chest-or-breath", "emergency", "chest pain or shortness of breath at age 65 or over",
+                any_of=frozenset({"chest pain", "shortness of breath"}), age_band="65+"),
 )
 
 

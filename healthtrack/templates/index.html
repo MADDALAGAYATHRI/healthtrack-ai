@@ -56,6 +56,14 @@
             <input type="number" id="severity_score" name="severity_score" min="1" max="10" inputmode="numeric" value="{{ form.get('severity_score', '') }}">
             <span class="hint">1 barely noticeable, 10 worst imaginable</span>
           </div>
+          <div class="detail">
+            <label for="age_band">Age group</label>
+            <select id="age_band" name="age_band">
+              <option value="">Prefer not to say</option>
+              {% for band in age_bands %}<option value="{{ band }}" {% if form.get('age_band') == band %}selected{% endif %}>{{ band }}{% if band == "under 1" %} year{% elif band != "65+" %} years{% else %} years{% endif %}</option>{% endfor %}
+            </select>
+            <span class="hint">Only used to be more careful, never less.</span>
+          </div>
           <fieldset class="detail onset">
             <legend>How did it start?</legend>
             <div class="severity-options">

@@ -58,7 +58,7 @@ def test_rule_ids_are_unique_and_levels_valid():
 
 
 def test_a_rule_without_a_context_condition_is_refused():
-    with pytest.raises(ValueError, match="needs an onset, duration or score"):
+    with pytest.raises(ValueError, match="needs an onset, duration, score or age"):
         ContextRule("x", "soon", "reason", all_of=frozenset({"fever"}))
     with pytest.raises(ValueError, match="level"):
         ContextRule("x", "watch", "reason", min_score=5)
@@ -76,6 +76,12 @@ TRIGGERS = [
     ("fever-three-days", ["mild fever"], {"duration_value": 3, "duration_unit": "days"}, "fever for 3 days"),
     ("vomiting-diarrhea-two-days", ["diarrhea"], {"duration_value": 48, "duration_unit": "hours"}, "vomiting or diarrhea for 48 hours"),
     ("lasting-a-week", ["headache"], {"duration_value": 7, "duration_unit": "days"}, "symptoms lasting 7 days"),
+    ("infant-any-symptom", ["cough"], {"age_band": "under 1"}, "any symptom in a baby under 1"),
+    ("infant-fever", ["mild fever"], {"age_band": "under 1"}, "fever in a baby under 1"),
+    ("infant-vomiting-diarrhea", ["vomiting"], {"age_band": "under 1"}, "vomiting or diarrhea in a baby under 1"),
+    ("infant-breathing", ["wheezing"], {"age_band": "under 1"}, "breathing difficulty in a baby under 1"),
+    ("older-any-symptom", ["cough"], {"age_band": "65+"}, "any symptom at age 65 or over"),
+    ("older-chest-or-breath", ["chest pain"], {"age_band": "65+"}, "chest pain or shortness of breath at age 65 or over"),
 ]
 
 
@@ -152,6 +158,8 @@ GRID = [
     {"duration_value": 10, "duration_unit": "days"},
     {"onset": "gradual", "severity_score": 1, "duration_value": 1, "duration_unit": "hours"},  # all "low-risk" values
     {"onset": "sudden", "severity_score": 10, "duration_value": 30, "duration_unit": "days"},
+    {"age_band": "under 1"}, {"age_band": "1-17"}, {"age_band": "18-64"}, {"age_band": "65+"},
+    {"age_band": "18-64", "onset": "gradual", "severity_score": 1},  # age adds nothing, the rest is low-risk
 ]
 
 
@@ -179,3 +187,73 @@ def test_filling_in_a_detail_that_was_blank_never_lowers_urgency(model):
                 for value in options[blank]:
                     extra = {**base_ctx, blank: value, **({"duration_unit": "days"} if blank == "duration_value" else {})}
                     assert rank(run_check(sym, model, context=parse_context(extra)).urgency) >= rank(base), (sym, extra)
+
+
+# ---------- age group ----------
+@pytest.mark.parametrize("band", ["under 1", "1-17", "18-64", "65+"])
+def test_every_age_band_is_accepted(band):
+    assert parse_context({"age_band": band}).age_band == band
+
+
+@pytest.mark.parametrize("bad", ["teen", "0", "65", "<script>", 5, True, ["65+"]])
+def test_invalid_age_band_is_rejected(bad):
+    with pytest.raises(SymptomInputError):
+        parse_context({"age_band": bad})
+
+
+def test_middle_age_groups_trigger_no_age_rule():
+    for band in ("1-17", "18-64"):
+        assert check_context_rules(["fever", "chest pain", "wheezing"], parse_context({"age_band": band})) == []
+
+
+def test_age_rules_only_raise_a_self_care_case(model):
+    plain = run_check("cough", model, severity="mild")
+    assert plain.urgency == "watch"
+    for band, expected in (("under 1", "routine"), ("65+", "routine"), ("18-64", "watch"), ("1-17", "watch")):
+        assert run_check("cough", model, severity="mild", context=ctx(age_band=band)).urgency == expected
+
+
+def test_infant_with_breathing_difficulty_is_an_emergency_and_says_why(model):
+    result = run_check("wheezing, cough", model, context=ctx(age_band="under 1"))
+    assert result.urgency == "emergency"
+    assert "Breathing difficulty in a baby under 1 needs urgent medical assessment." in result.urgent_messages
+
+
+def test_implausible_conditions_are_hidden_but_the_rest_are_not_reweighted(model):
+    symptoms = "headache, dizziness, fatigue"
+    full = {p.condition: p.confidence for p in run_check(symptoms, model).predictions}
+    assert "Hypertension" in full  # it would normally be suggested
+    infant = run_check(symptoms, model, context=ctx(age_band="under 1"))
+    shown = {p.condition: p.confidence for p in infant.predictions}
+    assert "Hypertension" not in shown and "Hypertension" in infant.hidden
+    for condition, confidence in shown.items():  # identical numbers: filtered, never reweighted
+        assert confidence == full[condition]
+
+
+def test_if_every_suggestion_is_implausible_nothing_is_ranked(model):
+    from healthtrack.context import AGE_IMPLAUSIBLE
+    from healthtrack.ml.model import Prediction
+
+    class OnlyDiabetes:
+        vocabulary = model.vocabulary
+
+        def predict(self, symptoms, top_k=5, absent=()):
+            return [Prediction("Type 2 Diabetes", 0.9)]
+
+        def explain(self, *a, **k):
+            return []
+
+        def symptom_presence(self, *a, **k):
+            return None
+
+    assert "Type 2 Diabetes" in AGE_IMPLAUSIBLE["under 1"]
+    result = run_check("increased thirst, frequent urination", OnlyDiabetes(), context=ctx(age_band="under 1"))
+    assert not result.ok and "age group" in result.message and result.urgency in ("routine", "soon", "emergency")
+
+
+def test_filtering_by_age_never_lowers_the_care_level(model):
+    rank = URGENCY_ORDER.index
+    for v in load_vignettes():
+        base = run_check(v.symptoms, model, severity=v.severity).urgency
+        for band in ("under 1", "1-17", "18-64", "65+"):
+            assert rank(run_check(v.symptoms, model, severity=v.severity, context=ctx(age_band=band)).urgency) >= rank(base), (v.id, band)

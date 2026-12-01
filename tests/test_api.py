@@ -155,3 +155,10 @@ def test_api_without_details_has_no_raised_because(api):
 @pytest.mark.parametrize("extra", [{"onset": "later"}, {"severity_score": 99}, {"duration_value": -1}, {"severity_score": True}])
 def test_api_rejects_invalid_details(api, extra):
     assert predict(api, {"symptoms": ["fever"], **extra}).status_code == 400
+
+
+def test_api_age_band_raises_care_and_reports_hidden_conditions(api):
+    body = predict(api, {"symptoms": "headache, dizziness, fatigue", "severity": "mild", "age_band": "under 1"}).get_json()
+    assert body["care_level"] == "routine" and "any symptom in a baby under 1" in body["raised_because"]
+    assert "Hypertension" in body["hidden_for_age"]
+    assert predict(api, {"symptoms": ["fever"], "age_band": "adult"}).status_code == 400

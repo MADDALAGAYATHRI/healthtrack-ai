@@ -71,6 +71,8 @@ def result_to_json(result: CheckResult) -> dict:
         }
     if result.raised_by:
         payload["raised_because"] = [e.reason for e in result.raised_by]
+    if result.hidden:
+        payload["hidden_for_age"] = result.hidden
     payload["care_level"] = result.urgency
     return payload
 

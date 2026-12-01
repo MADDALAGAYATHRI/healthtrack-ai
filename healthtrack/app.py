@@ -12,7 +12,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 
 from healthtrack.api import create_api_blueprint
-from healthtrack.context import DURATION_UNITS, ONSETS, parse_context
+from healthtrack.context import AGE_BANDS, DURATION_UNITS, ONSETS, parse_context
 from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.interpret import interpret
 from healthtrack.privacy import DEFAULT_RETENTION_DAYS, owner_id, retention_days
@@ -29,7 +29,7 @@ from healthtrack.symptoms import MAX_SYMPTOMS
 
 ROOT = Path(__file__).resolve().parents[1]
 # Optional form fields carried between pages (confirm step, follow-up answers).
-CASE_FIELDS = ("severity", "duration_value", "duration_unit", "onset", "severity_score")
+CASE_FIELDS = ("severity", "duration_value", "duration_unit", "onset", "severity_score", "age_band")
 
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -94,7 +94,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         return render_template(
             "index.html", suggestions=model.symptoms, raw=raw, error=error, form=form,
             severity=form.get("severity"), severity_levels=SEVERITY_LEVELS,
-            duration_units=DURATION_UNITS, onsets=ONSETS,
+            duration_units=DURATION_UNITS, onsets=ONSETS, age_bands=AGE_BANDS,
             symptom_count=len(model.symptoms), condition_count=len(model.conditions),
             max_symptoms=MAX_SYMPTOMS,
         )

@@ -409,3 +409,4 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
 .confirm-form .actions { margin-top: 1.25rem; }
 .confirm-form .subhead { margin-top: 1.1rem; }
 .confirm-form .tag-list { margin-bottom: .25rem; }
+.hidden-note { margin: 0 0 .75rem; }

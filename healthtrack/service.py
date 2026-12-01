@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from healthtrack.context import CaseContext
+from healthtrack.context import AGE_IMPLAUSIBLE, CaseContext
 from healthtrack.followup import FollowUp, suggest_followups
-from healthtrack.ml.model import Prediction, PredictionError, SymptomModel
+from healthtrack.ml.model import NoPredictionError, Prediction, PredictionError, SymptomModel
 from healthtrack.referrals import URGENCY_ORDER, Referral, parse_severity, raise_urgency, recommend
 from healthtrack.safety import Escalation, RedFlagRule, check_context_rules, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
@@ -28,6 +28,7 @@ class CheckResult:
     severity: str | None = None  # what the user selected (None = not sure)
     context: CaseContext = field(default_factory=CaseContext)  # optional duration, onset, 1-10 score
     escalations: list[Escalation] = field(default_factory=list)  # context rules that applied
+    hidden: list[str] = field(default_factory=list)  # conditions left out as very unlikely for the age group
     raised_by: list[Escalation] = field(default_factory=list)  # the ones that lifted the level above its base
     referral: Referral | None = None  # who to see for the top condition, and how soon
     message: str | None = None  # set when no prediction could be made
@@ -81,7 +82,16 @@ def run_check(
     result.alerts = check_red_flags(parsed.known)  # before the model, so it applies even if prediction fails
     result.escalations = check_context_rules(parsed.known, result.context)
     try:
-        result.predictions = model.predict(parsed.known, absent=result.ruled_out)
+        predictions = model.predict(parsed.known, absent=result.ruled_out)
+        # Drop conditions that are very unlikely at this age; the rest keep their probabilities unchanged.
+        unlikely = AGE_IMPLAUSIBLE.get(result.context.age_band or "", frozenset())
+        result.hidden = [p.condition for p in predictions if p.condition in unlikely]
+        result.predictions = [p for p in predictions if p.condition not in unlikely]
+        if not result.predictions:
+            raise NoPredictionError(
+                "None of the conditions this demo knows about fit this age group, so we won't rank any. "
+                "Please speak to a healthcare provider."
+            )
     except PredictionError as error:
         result.message = str(error)
         result.raised_by = _raised_by(result, "emergency" if result.alerts else "routine")
