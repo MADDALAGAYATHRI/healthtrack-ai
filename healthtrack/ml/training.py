@@ -23,6 +23,7 @@ from sklearn.metrics import accuracy_score, log_loss
 from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import BernoulliNB, MultinomialNB
 
+from healthtrack.ml.evaluation import condition_report
 from healthtrack.ml.model import SymptomModel
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,8 +96,9 @@ def train_and_evaluate(
     x_partial = drop_symptoms(x_test, np.random.default_rng(RANDOM_SEED), DROP_PROBABILITY)
 
     results: dict[str, dict] = {}
+    fitted: dict[str, object] = {}
     for name, estimator in candidate_estimators().items():
-        estimator.fit(x_train, y_train)
+        fitted[name] = estimator.fit(x_train, y_train)
         results[name] = {
             "full_reporting": _scores(estimator, x_test, y_test),
             "partial_reporting": _scores(estimator, x_partial, y_test),
@@ -104,6 +106,12 @@ def train_and_evaluate(
 
     # Choose on partial reporting (how the app is really used): lowest log loss, i.e. best-calibrated.
     best_name = min(results, key=lambda n: results[n]["partial_reporting"]["log_loss"])
+    # Detailed metrics come from the train-split fit, so the test rows stay unseen.
+    evaluation = {
+        "model": best_name,
+        "full_reporting": condition_report(fitted[best_name], x_test, y_test),
+        "partial_reporting": condition_report(fitted[best_name], x_partial, y_test),
+    }
     final = candidate_estimators()[best_name].fit(features, labels)
     SymptomModel(final, symptoms).save(model_path)
 
@@ -118,6 +126,7 @@ def train_and_evaluate(
         "seed": RANDOM_SEED,
         "sklearn_version": sklearn.__version__,
         "candidates": results,
+        "evaluation": evaluation,
     }
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

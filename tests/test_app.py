@@ -12,6 +12,7 @@ def client(trained, tmp_path):
     app = create_app({
         "TESTING": True,
         "MODEL_PATH": str(trained["model_path"]),
+        "METRICS_PATH": str(trained["metrics_path"]),
         "DB_PATH": str(tmp_path / "app.db"),
     })
     with app.test_client() as c:
@@ -204,3 +205,29 @@ def test_urgent_banner_appears_above_results_for_red_flag_combination(client):
 def test_no_urgent_banner_for_benign_symptoms(client):
     html = post(client, "/check", symptoms="sneezing, itchy eyes").get_data(as_text=True)
     assert 'class="urgent"' not in html
+
+
+# ---------- model insights page ----------
+def test_model_page_shows_comparison_metrics_and_confusion_matrix(client, trained):
+    response = client.get("/model")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert trained["report"]["selected_model"] in html
+    assert "Candidate models" in html
+    assert "F1, partial reporting" in html
+    assert "Confusion matrix, partial reporting" in html
+    assert 'class="cm-5 cm-correct"' in html
+    assert "Intended use and limitations" in html
+    assert "style=" not in html  # CSP forbids inline styles
+
+
+def test_model_page_without_report_explains_how_to_create_one(trained, tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "MODEL_PATH": str(trained["model_path"]),
+        "METRICS_PATH": str(tmp_path / "missing.json"),
+        "DB_PATH": str(tmp_path / "app.db"),
+    })
+    response = app.test_client().get("/model")
+    assert response.status_code == 200
+    assert "No training report found" in response.get_data(as_text=True)

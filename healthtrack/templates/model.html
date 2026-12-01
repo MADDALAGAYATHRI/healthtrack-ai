@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}How the model works - HealthTrack AI{% endblock %}
+
+{% macro confusion_table(rows, labels, caption) %}
+  <div class="table-scroll" role="region" aria-label="{{ caption }}" tabindex="0">
+    <table class="confusion">
+      <caption>{{ caption }}. Rows are the true condition, columns the predicted one (numbered as in the rows). Darker cells hold a larger share of the row.</caption>
+      <thead>
+        <tr>
+          <th scope="col">True \ Predicted</th>
+          {% for label in labels %}<th scope="col"><abbr title="{{ label }}">{{ loop.index }}</abbr></th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row">{{ loop.index }}. {{ row.label }}</th>
+            {% for cell in row.cells %}
+              <td class="cm-{{ cell.level }} {{ 'cm-correct' if cell.correct else 'cm-wrong' }}">{{ cell.count if cell.count else "" }}</td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}
+
+{% block content %}
+<section class="intro">
+  <h1>How the model works</h1>
+  <p>What the symptom checker was trained on, how well it does on data it has not seen, and where it should not be trusted.</p>
+</section>
+
+{% if not insights %}
+  <div class="empty" role="status">
+    <p>No training report found. Run <code>python -m healthtrack.ml.training</code> to create one.</p>
+  </div>
+{% else %}
+<div class="insights">
+  <div class="stat-row">
+    <span class="stat-badge">Selected: <strong>{{ insights.selected }}</strong></span>
+    <span class="stat-badge"><strong>{{ insights.dataset.rows }}</strong> synthetic patients</span>
+    <span class="stat-badge"><strong>{{ insights.dataset.symptoms }}</strong> symptoms</span>
+    <span class="stat-badge"><strong>{{ insights.dataset.conditions }}</strong> conditions</span>
+  </div>
+
+  <section class="panel" aria-labelledby="compare-heading">
+    <h2 id="compare-heading">Candidate models</h2>
+    <p class="hint">Each model was trained on 80% of the data and tested on the other {{ "%.0f"|format(insights.dataset.test_size * 100) }}%.
+      <em>Partial reporting</em> hides each symptom with probability {{ insights.dataset.drop_probability }}, because people rarely list every symptom.
+      Chosen by {{ insights.criterion }}.</p>
+    <div class="table-scroll" role="region" aria-label="Candidate model comparison" tabindex="0">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">Scenario</th>
+            <th scope="col">Accuracy</th>
+            <th scope="col">Top-3 accuracy</th>
+            <th scope="col">Log loss <span class="sr-note">(lower is better)</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for name, scenarios in insights.candidates.items() %}
+            {% for scenario, s in scenarios.items() %}
+              <tr {% if name == insights.selected %}class="selected-row"{% endif %}>
+                {% if loop.first %}<th scope="rowgroup" rowspan="{{ scenarios|length }}">{{ name }}{% if name == insights.selected %} <span class="rank-badge">Selected</span>{% endif %}</th>{% endif %}
+                <td>{{ scenario.replace("_", " ") }}</td>
+                <td>{{ "%.1f"|format(s.accuracy * 100) }}%</td>
+                <td>{{ "%.1f"|format(s.top3_accuracy * 100) }}%</td>
+                <td>{{ "%.3f"|format(s.log_loss) }}</td>
+              </tr>
+            {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if insights.conditions %}
+  <section class="panel" aria-labelledby="per-condition-heading">
+    <h2 id="per-condition-heading">How well each condition is recognised</h2>
+    <p class="hint">Macro F1: {{ "%.2f"|format(insights.macro_f1.full_reporting) }} with full reporting,
+      {{ "%.2f"|format(insights.macro_f1.partial_reporting) }} with partial reporting. Weakest conditions first; rows marked <span class="weak-tag">weak</span> have a partial-reporting F1 below 0.70.</p>
+    <div class="table-scroll" role="region" aria-label="Per-condition metrics" tabindex="0">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Condition</th>
+            <th scope="col">Test cases</th>
+            <th scope="col">Precision</th>
+            <th scope="col">Recall</th>
+            <th scope="col">F1</th>
+            <th scope="col">F1, partial reporting</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in insights.conditions %}
+            <tr>
+              <th scope="row">{{ row.label }}{% if row.weak %} <span class="weak-tag">weak</span>{% endif %}</th>
+              <td>{{ row.support }}</td>
+              <td>{{ "%.2f"|format(row.precision) }}</td>
+              <td>{{ "%.2f"|format(row.recall) }}</td>
+              <td>{{ "%.2f"|format(row.f1) }}</td>
+              <td>{{ "%.2f"|format(row.f1_partial) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="confusion-heading">
+    <h2 id="confusion-heading">Which conditions get confused</h2>
+    {{ confusion_table(insights.matrices.partial_reporting, insights.labels, "Confusion matrix, partial reporting") }}
+    <details class="more">
+      <summary>Show the confusion matrix with full reporting</summary>
+      {{ confusion_table(insights.matrices.full_reporting, insights.labels, "Confusion matrix, full reporting") }}
+    </details>
+  </section>
+  {% else %}
+    <p class="notice">This report predates per-condition metrics. Run <code>python -m healthtrack.ml.training</code> to add them.</p>
+  {% endif %}
+
+  <section class="panel model-card" aria-labelledby="card-heading">
+    <h2 id="card-heading">Intended use and limitations</h2>
+    <dl>
+      <dt>Intended use</dt>
+      <dd>A demo that helps someone describe their symptoms before talking to a healthcare provider. It is not a diagnosis and not medical advice.</dd>
+      <dt>Training data</dt>
+      <dd>Synthetic patients sampled from hand-written symptom profiles. Scores reflect those profiles, not real-world prevalence.</dd>
+      <dt>Known limitations</dt>
+      <dd>Only {{ insights.dataset.conditions }} conditions exist, so anything else (including emergencies such as a heart attack) is matched to the closest one.
+        Naive Bayes assumes symptoms are independent, which makes it overconfident when several symptoms fit one profile.
+        Accuracy drops when symptoms are left out, as the partial-reporting rows show.</dd>
+      <dt>Safety net</dt>
+      <dd>Urgent symptom combinations are checked by fixed rules that run separately from the model and always show a warning.</dd>
+    </dl>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

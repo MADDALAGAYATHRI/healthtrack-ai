@@ -14,6 +14,7 @@
     <nav aria-label="Main">
       <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}aria-current="page"{% endif %}>Check symptoms</a>
       <a href="{{ url_for('saved') }}" {% if request.endpoint == 'saved' %}aria-current="page"{% endif %}>Saved results</a>
+      <a href="{{ url_for('model_insights') }}" {% if request.endpoint == 'model_insights' %}aria-current="page"{% endif %}>How the model works</a>
     </nav>
   </header>
 

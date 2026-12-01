@@ -10,7 +10,8 @@ from pathlib import Path
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 
 from healthtrack.followup import apply_answer
-from healthtrack.ml.training import DEFAULT_MODEL_PATH, ensure_model
+from healthtrack.insights import build_insights, load_metrics
+from healthtrack.ml.training import DEFAULT_METRICS_PATH, DEFAULT_MODEL_PATH, ensure_model
 from healthtrack.safety import URGENT_ADVICE
 from healthtrack.service import SymptomInputError, run_check
 from healthtrack.storage import ResultStore
@@ -31,6 +32,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
         DB_PATH=os.environ.get("DB_PATH", str(ROOT / "instance" / "healthtrack.db")),
         MODEL_PATH=os.environ.get("MODEL_PATH", str(DEFAULT_MODEL_PATH)),
+        METRICS_PATH=os.environ.get("METRICS_PATH", str(DEFAULT_METRICS_PATH)),
         MAX_CONTENT_LENGTH=16 * 1024,
     )
     if test_config:
@@ -111,6 +113,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             abort(404)
         flash("Saved result deleted.", "success")
         return redirect(url_for("saved"))
+
+    @app.get("/model")
+    def model_insights():
+        return render_template("model.html", insights=build_insights(load_metrics(app.config["METRICS_PATH"])))
 
     @app.get("/healthz")
     def healthz():
