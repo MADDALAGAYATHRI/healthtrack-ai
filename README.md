@@ -17,6 +17,12 @@ pip install -r requirements.txt
 python -m healthtrack.app                              # http://127.0.0.1:5000
 ```
 
+On macOS, port 5000 is often taken by AirPlay Receiver. Use another port:
+
+```bash
+flask --app "healthtrack.app:create_app" run --port 5050   # http://127.0.0.1:5050
+```
+
 The model trains automatically on first launch if `models/symptom_model.joblib`
 is missing (takes about a second). To train it explicitly and see the evaluation:
 
@@ -38,8 +44,16 @@ generated per process if unset), `DB_PATH`, `MODEL_PATH`, `FLASK_DEBUG=1`.
 1. Open the home page and type symptoms separated by commas (for example
    `fever, chills, body aches`), or tap the symptom chips. Everyday phrases
    such as "tummy ache" or "throwing up" are mapped to the model's terms.
-2. Choose **Check symptoms** to see ranked conditions with confidence bars.
-3. Choose **Save result** to keep a copy. **Saved results** lists them and lets you delete them.
+   You can filter the symptom list, or start from one of the examples in the sidebar.
+2. Choose **Check symptoms** to see ranked conditions with confidence bars. Each condition
+   says which of your symptoms drove it ("Mostly because of: chills, body aches").
+3. If the top matches are close, **Help narrow it down** asks up to three yes/no questions.
+   *Yes* adds the symptom and re-checks; *No* rules it out and asks something else.
+   Try `fever, cough` (Influenza 44% vs COVID-19 42%), then answer *Yes* to chills.
+4. If you enter an urgent combination (for example `chest pain, shortness of breath`), a red
+   **Get urgent medical help** banner appears above the results, whatever the model predicts.
+5. Choose **Save result** to keep a copy, or **Print or save as PDF**. **Saved results** lists
+   them, lets you filter them by text and delete them.
 
 ## Requirements coverage
 
@@ -50,23 +64,51 @@ generated per process if unset), `DB_PATH`, `MODEL_PATH`, `FLASK_DEBUG=1`.
 | Results page with confidence scores and save option | Should | `templates/results.html`, `healthtrack/storage.py` |
 | Graceful handling when no prediction can be made | Should | `healthtrack/ml/model.py` (`PredictionError`), `service.py` |
 | README and documented training process | Could | this file, `models/metrics.json` |
+| Extra: why each condition was suggested | - | `SymptomModel.explain` in `ml/model.py` |
+| Extra: adaptive follow-up questions | - | `healthtrack/followup.py` |
+| Extra: red-flag urgent-care rules beside the model | - | `healthtrack/safety.py` |
 
 ## Project layout
 
 ```
 healthtrack/
   app.py          Flask factory, routes, CSRF, security headers
-  service.py      Glue: parse input -> predict -> shape errors for the UI
+  service.py      Glue: parse -> red flags -> predict -> explain -> follow-ups
   symptoms.py     Parsing, normalisation, synonyms, validation (no ML imports)
+  safety.py       Red-flag rules as data, checked independently of the model
+  followup.py     Picks distinguishing yes/no questions; folds answers into the form
   storage.py      SQLite store for saved results (parameterised queries)
-  ml/model.py     SymptomModel: vectorise, predict, thresholds, save/load
+  ml/model.py     SymptomModel: vectorise, predict, explain, thresholds, save/load
   ml/training.py  Train, compare candidates, evaluate, write metrics report
   templates/, static/
 scripts/generate_dataset.py   Seeded synthetic dataset generator
 data/symptom_data.csv         Generated dataset (3,000 rows, 50 symptoms, 15 conditions)
 models/metrics.json           Evaluation report from the last training run
-tests/                        60 tests
+tests/                        105 tests
 ```
+
+### How a request flows
+
+```
+POST /check  (app.py: CSRF, thin route)
+   |
+   v
+followup.apply_answer   fold a Yes/No answer into the symptom text / ruled-out list
+   |
+   v
+service.run_check
+   |-- symptoms.parse_symptoms     validate, normalise, split known / unknown
+   |-- safety.check_red_flags      urgent rules (runs first, never depends on the model)
+   |-- SymptomModel.predict        ranked conditions, or a graceful "no prediction"
+   |-- SymptomModel.explain        top supporting symptoms per condition
+   '-- followup.suggest_followups  questions that separate the top 3
+   |
+   v
+results.html
+```
+
+Dependencies only point downwards: `symptoms.py` and `safety.py` import nothing from the
+ML layer, `ml/` knows nothing about Flask, and `app.py` only calls `service.py`/`followup.py`.
 
 ## Model training process
 
@@ -115,6 +157,30 @@ loses under partial reporting. MultinomialNB only uses the symptoms that were en
 - **Server-side recompute on save.** The save endpoint re-validates and re-predicts from the
   symptom text. Scores sent by the browser are never trusted or stored.
 - **Works without JavaScript.** The chips are a progressive enhancement over a plain textarea.
+- **Explanations from the model itself, not a separate explainer.** Naive Bayes scores a
+  condition by adding log P(symptom | condition) for every entered symptom. For each entered
+  symptom we show that term minus log of the *average* P(symptom | other conditions): a
+  log-likelihood ratio. Positive means "this symptom points to this condition more than to a
+  typical alternative". It is exact for this model, costs one numpy operation and needs no
+  extra library (SHAP/LIME would be heavier and approximate). It only works for estimators
+  with per-feature log probabilities; for others `explain` returns nothing and the line is hidden.
+- **Follow-up questions by likelihood spread.** For the top 3 conditions we ask about the
+  unentered symptoms whose P(symptom | condition) differs most between them. Expected
+  information gain is the more principled choice, but it needs the posterior for both answers
+  of every candidate; the spread is one line, easy to verify, and with Naive Bayes picks the same
+  kind of symptom (strongly tied to some leaders, not others). With one candidate left, no
+  questions are asked. The ruled-out list lives in a hidden form field (validated against the
+  vocabulary), so the server stays stateless. *No* does not change the scores, because
+  MultinomialNB treats an unmentioned symptom as "not reported" rather than "absent";
+  it only stops us asking again.
+- **A rule layer beside the model, not inside it.** The model only measures similarity to demo
+  profiles: it has no idea of urgency, it can be confidently wrong, and it has no class for
+  emergencies such as a heart attack (`chest pain, shortness of breath` ranks Hypertension
+  first). Safety should never depend on one statistical component, so a small, auditable list of
+  red-flag combinations in `safety.py` runs *before* the model and its banner shows even if
+  prediction fails. Rules are plain data, a test checks every rule symptom exists in the model
+  vocabulary (so a typo cannot silently disable a rule), and the rules are illustrative, not a
+  validated triage protocol.
 - **Model file not committed.** `*.joblib` is git-ignored and rebuilt on demand, so a pickle
   built with one scikit-learn version is never loaded by another. `metrics.json` is committed.
 
@@ -131,19 +197,23 @@ loses under partial reporting. MultinomialNB only uses the symptoms that were en
 
 ## Testing
 
-`python -m pytest` runs 60 tests covering input validation and synonyms, dataset loading
+`python -m pytest` runs 105 tests covering input validation and synonyms, dataset loading
 errors, training and metrics, expected top predictions, the no-prediction paths, model
 persistence, SQL-injection-style input, every route (including CSRF, oversized requests,
-save/list/delete) and security headers.
+save/list/delete) and security headers. Feature tests: explanation ordering and filtering
+(`test_model.py`), follow-up suggestions, answers and a known example where *Yes* raises the top
+confidence (`test_followup.py`), and every red-flag rule, partial combinations, benign input and
+the alert surviving a failed prediction (`test_safety.py`).
 
 ## Limitations
 
 - The dataset is synthetic, so the model reflects the profiles written in the generator and
   not real epidemiology. Do not use it for real health decisions.
 - 50 symptoms and 15 conditions only; unrecognised symptoms are reported and ignored.
-- The UI was exercised in headless Chromium at desktop and phone widths (chips, check, save,
-  validation error, no CSP violations or horizontal overflow). It has not been tested in other
-  browsers or with a screen reader.
+- The UI was exercised in Chrome at 1280px and 578px widths (symptom filter, examples, check,
+  explanations, yes/no follow-ups by mouse and keyboard, red-flag banner, save, saved-list filter;
+  no CSP violations or horizontal overflow). The 390px phone layout relies on the same CSS but was
+  not rendered at exactly that width. It has not been tested in other browsers or with a screen reader.
 
 ## AI usage
 
