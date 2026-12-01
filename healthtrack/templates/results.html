@@ -40,6 +40,25 @@
       {% endfor %}
     </ol>
 
+    {% if ai_enabled %}
+    <section class="ai-summary" aria-labelledby="ai-heading" aria-live="polite">
+      <h2 id="ai-heading">AI-generated summary</h2>
+      {% if ai_summary %}
+        <p class="ai-text">{{ ai_summary }}</p>
+        <p class="hint">Written by an AI model (Claude) from the results above. It can be wrong and is not medical advice.</p>
+      {% else %}
+        {% if ai_failed %}<p class="hint" role="status">The AI summary is not available right now. Your results above are unaffected.</p>{% endif %}
+        <form method="post" action="{{ url_for('summary') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
+          <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
+          <p class="hint">Sends only your symptom list and these results to Anthropic to write a short plain-language summary.</p>
+          <button type="submit" class="secondary-button">Get an AI-generated summary</button>
+        </form>
+      {% endif %}
+    </section>
+    {% endif %}
+
     {% if result.followups %}
     <section class="followups" aria-labelledby="followup-heading">
       <h2 id="followup-heading">Help narrow it down</h2>

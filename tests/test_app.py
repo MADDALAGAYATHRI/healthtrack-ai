@@ -280,3 +280,63 @@ def test_export_csv_downloads_one_row_per_prediction(client):
     lines = response.get_data(as_text=True).strip().splitlines()
     assert lines[0] == "id,created_at,symptoms,rank,condition,confidence"
     assert ",Allergic Rhinitis," in lines[1]
+
+
+# ---------- optional AI summary ----------
+class FakeExplainer:
+    def __init__(self, text):
+        self.text, self.calls = text, 0
+
+    def summarize(self, result):
+        self.calls += 1
+        return self.text
+
+
+def ai_client(trained, tmp_path, explainer):
+    app = create_app({
+        "TESTING": True,
+        "MODEL_PATH": str(trained["model_path"]),
+        "METRICS_PATH": str(trained["metrics_path"]),
+        "DB_PATH": str(tmp_path / "ai.db"),
+        "LLM_EXPLAINER": explainer,
+    })
+    c = app.test_client()
+    with c.session_transaction() as session:
+        session["csrf"] = TOKEN
+    return c
+
+
+def test_no_ai_button_or_route_without_a_key(client):
+    html = post(client, "/check", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert "AI-generated summary" not in html
+    assert post(client, "/summary", symptoms="fever").status_code == 404
+
+
+def test_ai_summary_is_only_requested_on_demand_and_labelled(trained, tmp_path):
+    fake = FakeExplainer("Your symptoms most closely match Influenza.")
+    c = ai_client(trained, tmp_path, fake)
+    html = post(c, "/check", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert "Get an AI-generated summary" in html and fake.calls == 0
+    html = post(c, "/summary", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert fake.calls == 1
+    assert "AI-generated summary" in html and "Your symptoms most closely match Influenza." in html
+    assert "Influenza" in html  # the normal results are still there
+
+
+def test_ai_failure_keeps_the_page_working(trained, tmp_path):
+    c = ai_client(trained, tmp_path, FakeExplainer(None))
+    response = post(c, "/summary", symptoms="fever, body aches, chills")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "not available right now" in html and "Top match" in html
+
+
+def test_ai_summary_is_escaped(trained, tmp_path):
+    c = ai_client(trained, tmp_path, FakeExplainer("<script>alert(1)</script>"))
+    html = post(c, "/summary", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert "<script>alert(1)" not in html
+
+
+def test_summary_route_requires_csrf(trained, tmp_path):
+    c = ai_client(trained, tmp_path, FakeExplainer("x"))
+    assert c.post("/summary", data={"symptoms": "fever"}).status_code == 400

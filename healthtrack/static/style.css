@@ -187,6 +187,18 @@ a.secondary { color: var(--pine); font-weight: 600; }
 .answer-no { background: #fff; color: var(--pine); border: 1.5px solid var(--pine); }
 .answer-no:hover { background: var(--pine-light); }
 .ruled-out { font-size: .9rem; color: var(--muted); margin: 0 0 1rem; }
+.ai-summary {
+  background: var(--surface); border: 1px dashed var(--pine); border-radius: 10px;
+  padding: 1.1rem 1.25rem; margin: 0 0 1.25rem;
+}
+.ai-summary h2 { font-family: var(--serif); font-size: 1.15rem; margin: 0 0 .4rem; }
+.ai-summary h2::after {
+  content: "AI"; font-family: var(--sans); font-size: .65rem; font-weight: 700; letter-spacing: .05em;
+  background: var(--pine); color: #fff; border-radius: 999px; padding: .15rem .45rem; margin-left: .5rem; vertical-align: middle;
+}
+.ai-summary form { margin: 0; }
+.ai-summary .hint { margin: .4rem 0 .6rem; }
+.ai-text { margin: 0; }
 .reasons { margin: .35rem 0 0; font-size: .9rem; color: var(--muted); }
 .reasons strong { color: var(--ink); font-weight: 600; }
 .prediction-card {

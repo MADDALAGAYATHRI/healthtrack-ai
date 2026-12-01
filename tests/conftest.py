@@ -6,6 +6,12 @@ from healthtrack.ml.model import SymptomModel
 from healthtrack.ml.training import train_and_evaluate
 
 
+@pytest.fixture(autouse=True)
+def no_llm_key(monkeypatch):
+    # Tests must never call a real LLM: without the key create_app builds no client.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 @pytest.fixture(scope="session")
 def trained(tmp_path_factory):
     out = tmp_path_factory.mktemp("model")

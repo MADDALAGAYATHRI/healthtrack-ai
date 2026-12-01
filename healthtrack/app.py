@@ -15,6 +15,7 @@ from healthtrack.followup import apply_answer
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
 from healthtrack.insights import build_insights, load_metrics
+from healthtrack.llm_explainer import create_explainer
 from healthtrack.ml.training import DEFAULT_METRICS_PATH, DEFAULT_MODEL_PATH, ensure_model
 from healthtrack.safety import URGENT_ADVICE
 from healthtrack.service import SymptomInputError, run_check
@@ -48,6 +49,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     store = ResultStore(app.config["DB_PATH"])
     limiter = RateLimiter(app.config["API_RATE_LIMIT"], app.config["API_RATE_WINDOW"])
     app.register_blueprint(create_api_blueprint(model, limiter))
+    # Tests inject a fake (or None) through config; otherwise it is on only if ANTHROPIC_API_KEY is set.
+    explainer = (
+        app.config["LLM_EXPLAINER"] if "LLM_EXPLAINER" in app.config else create_explainer(model.conditions)
+    )
 
     # ---------- CSRF + security headers ----------
     def csrf_token() -> str:
@@ -84,6 +89,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     def index():
         return render_form()
 
+    def render_results(result, **extra) -> str:
+        return render_template(
+            "results.html", result=result,
+            symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
+            urgent_advice=URGENT_ADVICE, ai_enabled=explainer is not None, **extra,
+        )
+
     @app.post("/check")
     def check():
         raw, ruled_out = apply_answer(request.form, model.vocabulary)
@@ -91,11 +103,20 @@ def create_app(test_config: dict | None = None) -> Flask:
             result = run_check(raw, model, ruled_out)
         except SymptomInputError as error:
             return render_form(raw, str(error)), 400
-        return render_template(
-            "results.html", result=result,
-            symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
-            urgent_advice=URGENT_ADVICE,
-        )
+        return render_results(result)
+
+    @app.post("/summary")
+    def summary():
+        # Recompute from the symptom text (as /save does); only then ask the LLM to summarise it.
+        if explainer is None:
+            abort(404)
+        raw, ruled_out = apply_answer(request.form, model.vocabulary)
+        try:
+            result = run_check(raw, model, ruled_out)
+        except SymptomInputError as error:
+            return render_form(raw, str(error)), 400
+        text = explainer.summarize(result)
+        return render_results(result, ai_summary=text, ai_failed=text is None)
 
     @app.post("/save")
     def save():
