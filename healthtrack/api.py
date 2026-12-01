@@ -1,0 +1,85 @@
+"""JSON API: POST /api/predict.
+
+It reuses service.run_check, so validation, red flags, prediction, explanations
+and follow-up questions behave exactly as on the web pages.
+
+CSRF: the browser form token is not required here. Instead the endpoint only
+accepts Content-Type: application/json, which a cross-site page cannot send
+without a CORS preflight (and this app sends no CORS headers), and it neither
+reads the session cookie nor changes any data.
+"""
+
+from __future__ import annotations
+
+from flask import Blueprint, jsonify, request
+
+from healthtrack.ml.model import SymptomModel
+from healthtrack.ratelimit import RateLimiter
+from healthtrack.safety import URGENT_ADVICE
+from healthtrack.service import CheckResult, SymptomInputError, run_check
+
+DISCLAIMER = "Demo trained on synthetic data. Not medical advice or a diagnosis."
+
+
+def error(status: int, code: str, message: str, **extra):
+    return jsonify({"error": code, "message": message, **extra}), status
+
+
+def symptoms_from_body(body: object) -> str:
+    """Accept {"symptoms": ["fever", "cough"]} or {"symptoms": "fever, cough"} and return the raw text."""
+    if not isinstance(body, dict) or "symptoms" not in body:
+        raise SymptomInputError('Send a JSON object with a "symptoms" field.')
+    symptoms = body["symptoms"]
+    if isinstance(symptoms, str):
+        return symptoms
+    if isinstance(symptoms, list) and all(isinstance(s, str) for s in symptoms):
+        return ", ".join(symptoms)
+    raise SymptomInputError('"symptoms" must be a string or a list of strings.')
+
+
+def result_to_json(result: CheckResult) -> dict:
+    payload = {
+        "symptoms": {"recognised": result.known, "unrecognised": result.unknown},
+        "alerts": [{"id": alert.id, "message": alert.message} for alert in result.alerts],
+        "disclaimer": DISCLAIMER,
+    }
+    if result.alerts:
+        payload["urgent_advice"] = URGENT_ADVICE
+    if result.ok:
+        payload["predictions"] = [
+            {"condition": p.condition, "confidence": round(p.confidence, 4), "reasons": result.reasons.get(p.condition, [])}
+            for p in result.predictions
+        ]
+        payload["follow_up_questions"] = result.followups
+    return payload
+
+
+def create_api_blueprint(model: SymptomModel, limiter: RateLimiter) -> Blueprint:
+    api = Blueprint("api", __name__, url_prefix="/api")
+
+    @api.before_request
+    def rate_limit():
+        client = request.remote_addr or "unknown"
+        if not limiter.allow(client):
+            response, status = error(429, "rate_limited", "Too many requests. Try again shortly.")
+            response.headers["Retry-After"] = str(limiter.retry_after(client))
+            return response, status
+        return None
+
+    @api.post("/predict")
+    def predict():
+        if not request.is_json:
+            return error(415, "unsupported_media_type", "Send the request body as application/json.")
+        try:
+            result = run_check(symptoms_from_body(request.get_json(silent=True)), model)
+        except SymptomInputError as exc:
+            return error(400, "invalid_input", str(exc))
+        if not result.ok:
+            return error(422, "no_prediction", result.message or "No prediction could be made.", **result_to_json(result))
+        return jsonify(result_to_json(result)), 200
+
+    @api.errorhandler(413)
+    def too_large(_):
+        return error(413, "too_large", "Request body is too large.")
+
+    return api

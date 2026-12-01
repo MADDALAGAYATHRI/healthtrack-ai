@@ -10,7 +10,9 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 
+from healthtrack.api import create_api_blueprint
 from healthtrack.followup import apply_answer
+from healthtrack.ratelimit import RateLimiter
 from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
 from healthtrack.insights import build_insights, load_metrics
 from healthtrack.ml.training import DEFAULT_METRICS_PATH, DEFAULT_MODEL_PATH, ensure_model
@@ -36,12 +38,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         MODEL_PATH=os.environ.get("MODEL_PATH", str(DEFAULT_MODEL_PATH)),
         METRICS_PATH=os.environ.get("METRICS_PATH", str(DEFAULT_METRICS_PATH)),
         MAX_CONTENT_LENGTH=16 * 1024,
+        API_RATE_LIMIT=30,  # requests per client IP ...
+        API_RATE_WINDOW=60,  # ... per this many seconds
     )
     if test_config:
         app.config.update(test_config)
 
     model = ensure_model(Path(app.config["MODEL_PATH"]))
     store = ResultStore(app.config["DB_PATH"])
+    limiter = RateLimiter(app.config["API_RATE_LIMIT"], app.config["API_RATE_WINDOW"])
+    app.register_blueprint(create_api_blueprint(model, limiter))
 
     # ---------- CSRF + security headers ----------
     def csrf_token() -> str:
@@ -53,7 +59,8 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.before_request
     def verify_csrf() -> None:
-        if request.method == "POST":
+        # The JSON API uses a different defence (JSON-only content type); see api.py.
+        if request.method == "POST" and request.blueprint != "api":
             sent = request.form.get("csrf_token", "")
             if not hmac.compare_digest(sent, session.get("csrf", "")):
                 abort(400, description="Your session expired. Reload the page and try again.")
