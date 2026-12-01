@@ -11,7 +11,9 @@ reads the session cookie nor changes any data.
 
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from pathlib import Path
+
+from flask import Blueprint, Response, jsonify, request
 
 from healthtrack.context import parse_context
 from healthtrack.events import log_check, log_event
@@ -20,6 +22,7 @@ from healthtrack.ratelimit import RateLimiter
 from healthtrack.safety import URGENT_ADVICE
 from healthtrack.service import CheckResult, SymptomInputError, run_check
 
+OPENAPI_PATH = Path(__file__).with_name("openapi.json")
 DISCLAIMER = "Demo trained on synthetic data. Not medical advice or a diagnosis."
 
 
@@ -89,6 +92,11 @@ def create_api_blueprint(model: SymptomModel, limiter: RateLimiter) -> Blueprint
             response.headers["Retry-After"] = str(limiter.retry_after(client))
             return response, status
         return None
+
+    @api.get("/openapi.json")
+    def openapi():
+        """The OpenAPI description of this API (healthtrack/openapi.json)."""
+        return Response(OPENAPI_PATH.read_text(encoding="utf-8"), mimetype="application/json")
 
     @api.post("/predict")
     def predict():
