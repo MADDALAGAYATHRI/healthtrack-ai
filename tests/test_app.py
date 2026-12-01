@@ -191,3 +191,16 @@ def test_answering_no_rules_symptom_out_and_stops_asking(client):
     assert "Ruled out: chills" in html
     assert 'name="answer_yes" value="chills"' not in html
     assert 'name="ruled_out" value="chills"' in html
+
+
+# ---------- red-flag safety layer ----------
+def test_urgent_banner_appears_above_results_for_red_flag_combination(client):
+    html = post(client, "/check", symptoms="chest pain, short of breath").get_data(as_text=True)
+    assert 'class="urgent" role="alert"' in html
+    assert "Get urgent medical help" in html
+    assert html.index("Get urgent medical help") < html.index('class="predictions"')
+
+
+def test_no_urgent_banner_for_benign_symptoms(client):
+    html = post(client, "/check", symptoms="sneezing, itchy eyes").get_data(as_text=True)
+    assert 'class="urgent"' not in html

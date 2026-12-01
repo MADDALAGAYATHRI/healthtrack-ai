@@ -6,6 +6,16 @@
   <p class="symptom-summary">Based on: {{ result.known|join(", ") if result.known else "no recognised symptoms" }}</p>
 </section>
 
+{% if result.alerts %}
+  <section class="urgent" role="alert" aria-labelledby="urgent-heading">
+    <h2 id="urgent-heading">Get urgent medical help</h2>
+    <ul>
+      {% for alert in result.alerts %}<li>{{ alert.message }}</li>{% endfor %}
+    </ul>
+    <p class="urgent-advice">{{ urgent_advice }}</p>
+  </section>
+{% endif %}
+
 {% if result.unknown %}
   <p class="notice">We didn't recognise: {{ result.unknown|join(", ") }}. {% if result.ok %}These were left out of the result.{% endif %}</p>
 {% endif %}

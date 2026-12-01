@@ -11,6 +11,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 
 from healthtrack.followup import apply_answer
 from healthtrack.ml.training import DEFAULT_MODEL_PATH, ensure_model
+from healthtrack.safety import URGENT_ADVICE
 from healthtrack.service import SymptomInputError, run_check
 from healthtrack.storage import ResultStore
 from healthtrack.symptoms import MAX_SYMPTOMS
@@ -82,6 +83,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         return render_template(
             "results.html", result=result,
             symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
+            urgent_advice=URGENT_ADVICE,
         )
 
     @app.post("/save")

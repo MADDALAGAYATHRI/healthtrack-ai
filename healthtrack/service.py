@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from healthtrack.followup import suggest_followups
 from healthtrack.ml.model import Prediction, PredictionError, SymptomModel
+from healthtrack.safety import RedFlagRule, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
 
 __all__ = ["CheckResult", "SymptomInputError", "run_check"]
@@ -21,6 +22,7 @@ class CheckResult:
     reasons: dict[str, list[str]] = field(default_factory=dict)  # condition -> top supporting symptoms
     followups: list[str] = field(default_factory=list)  # symptoms worth asking about next
     ruled_out: list[str] = field(default_factory=list)  # symptoms the user answered "no" to
+    alerts: list[RedFlagRule] = field(default_factory=list)  # urgent combinations, independent of the model
     message: str | None = None  # set when no prediction could be made
 
     @property
@@ -45,6 +47,7 @@ def run_check(raw: str | None, model: SymptomModel, ruled_out: list[str] | None 
     parsed = parse_symptoms(raw, model.vocabulary)
     result = CheckResult(known=parsed.known, unknown=parsed.unknown)
     result.ruled_out = [s for s in (ruled_out or []) if s not in parsed.known]
+    result.alerts = check_red_flags(parsed.known)  # before the model, so it applies even if prediction fails
     try:
         result.predictions = model.predict(parsed.known)
     except PredictionError as error:
