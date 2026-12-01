@@ -1,12 +1,18 @@
-"""SQLite persistence for saved results. All queries are parameterised."""
+"""SQLite persistence for saved results. All queries are parameterised.
+
+Every row belongs to an anonymous `owner` (a random id kept in the user's signed
+session cookie), and every read, delete and export is filtered by it, so one
+browser can never see or remove another's rows, even by guessing ids.
+"""
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from healthtrack.ml.model import Prediction
@@ -16,9 +22,14 @@ CREATE TABLE IF NOT EXISTS saved_results (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
     symptoms TEXT NOT NULL,      -- JSON list of strings
-    predictions TEXT NOT NULL    -- JSON list of {condition, confidence}
+    predictions TEXT NOT NULL,   -- JSON list of {condition, confidence}
+    owner TEXT                   -- anonymous session id; NULL on rows saved before owners existed
 )
 """
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -30,40 +41,71 @@ class SavedResult:
 
 
 class ResultStore:
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, clock: Callable[[], datetime] = _utc_now):
         # A file path is required: ":memory:" would create a separate empty DB per connection.
         self.db_path = str(db_path)
+        self._clock = clock
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:
             conn.execute(SCHEMA)
+            self._migrate(conn)
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """Add the owner column to a database created before owners existed.
+
+        Existing rows keep their data but get owner NULL, which no session can match, so
+        they are never shown to anyone and disappear when they pass the retention period.
+        """
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(saved_results)")}
+        if "owner" not in columns:
+            conn.execute("ALTER TABLE saved_results ADD COLUMN owner TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_results_owner ON saved_results (owner)")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def save(self, symptoms: list[str], predictions: list[Prediction]) -> int:
+    def save(self, owner: str, symptoms: list[str], predictions: list[Prediction]) -> int:
         payload = json.dumps([{"condition": p.condition, "confidence": p.confidence} for p in predictions])
+        created = self._clock().isoformat(timespec="seconds")
         with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
-                "INSERT INTO saved_results (created_at, symptoms, predictions) VALUES (?, ?, ?)",
-                (datetime.now(timezone.utc).isoformat(timespec="seconds"), json.dumps(symptoms), payload),
+                "INSERT INTO saved_results (created_at, symptoms, predictions, owner) VALUES (?, ?, ?, ?)",
+                (created, json.dumps(symptoms), payload, owner),
             )
             return int(cursor.lastrowid)
 
-    def list(self) -> list[SavedResult]:
+    def list(self, owner: str) -> list[SavedResult]:
         with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT * FROM saved_results ORDER BY id DESC").fetchall()
+            rows = conn.execute("SELECT * FROM saved_results WHERE owner = ? ORDER BY id DESC", (owner,)).fetchall()
         return [self._to_result(row) for row in rows]
 
-    def get(self, result_id: int) -> SavedResult | None:
+    def get(self, owner: str, result_id: int) -> SavedResult | None:
         with closing(self._connect()) as conn:
-            row = conn.execute("SELECT * FROM saved_results WHERE id = ?", (result_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM saved_results WHERE id = ? AND owner = ?", (result_id, owner)
+            ).fetchone()
         return self._to_result(row) if row else None
 
-    def delete(self, result_id: int) -> bool:
+    def delete(self, owner: str, result_id: int) -> bool:
         with closing(self._connect()) as conn, conn:
-            return conn.execute("DELETE FROM saved_results WHERE id = ?", (result_id,)).rowcount > 0
+            return conn.execute(
+                "DELETE FROM saved_results WHERE id = ? AND owner = ?", (result_id, owner)
+            ).rowcount > 0
+
+    def delete_all(self, owner: str) -> int:
+        """Remove every row of one owner; returns how many were deleted."""
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("DELETE FROM saved_results WHERE owner = ?", (owner,)).rowcount
+
+    def purge_expired(self, retention_days: int) -> int:
+        """Delete rows (of every owner, including pre-owner rows) older than `retention_days`."""
+        cutoff = (self._clock() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+        with closing(self._connect()) as conn, conn:
+            # created_at is always written in the same UTC ISO format, so text order is time order.
+            return conn.execute("DELETE FROM saved_results WHERE created_at < ?", (cutoff,)).rowcount
 
     @staticmethod
     def _to_result(row: sqlite3.Row) -> SavedResult:

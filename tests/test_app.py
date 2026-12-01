@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -392,3 +393,130 @@ def test_invalid_severity_is_rejected_and_input_kept(client):
     assert response.status_code == 400
     html = response.get_data(as_text=True)
     assert "Choose how bad it feels" in html and ">headache</textarea>" in html
+
+
+# ---------- per-session ownership, expiry and privacy ----------
+def make_app(trained, tmp_path, **config):
+    return create_app({
+        "TESTING": True,
+        "MODEL_PATH": str(trained["model_path"]),
+        "METRICS_PATH": str(trained["metrics_path"]),
+        "DB_PATH": str(tmp_path / "own.db"),
+        **config,
+    })
+
+
+def browser(app):
+    c = app.test_client()
+    with c.session_transaction() as session:
+        session["csrf"] = TOKEN
+    return c
+
+
+def save_for(c, symptoms="fever, body aches, chills"):
+    return c.post("/save", data={"csrf_token": TOKEN, "symptoms": symptoms})
+
+
+def first_detail_url(c):
+    return re.search(r'href="(/saved/\d+)"', c.get("/saved").get_data(as_text=True)).group(1)
+
+
+def test_session_cannot_see_or_open_another_sessions_results(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a)
+    url = first_detail_url(a)
+    assert "Influenza" in a.get(url).get_data(as_text=True)
+
+    assert "Nothing saved yet" in b.get("/saved").get_data(as_text=True)
+    assert b.get(url).status_code == 404  # guessing the id gets nothing
+    assert "Influenza" not in b.get("/saved/export.json").get_data(as_text=True)
+    assert "Influenza" not in b.get("/saved/export.csv").get_data(as_text=True)
+
+
+def test_session_cannot_delete_another_sessions_result_by_guessing_its_id(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a)
+    result_id = first_detail_url(a).rsplit("/", 1)[1]
+    assert b.post(f"/saved/{result_id}/delete", data={"csrf_token": TOKEN}).status_code == 404
+    assert "Influenza" in a.get("/saved").get_data(as_text=True)
+
+
+def test_the_owner_id_is_server_generated_and_ignores_user_input(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a)
+    # Sending an "owner" form field or query parameter must not let b become a.
+    b.post("/save", data={"csrf_token": TOKEN, "symptoms": "sneezing, itchy eyes", "owner": "anything"})
+    assert "Allergic Rhinitis" not in a.get("/saved?owner=x").get_data(as_text=True)
+    assert "Influenza" not in b.get("/saved").get_data(as_text=True)
+
+
+def test_exports_contain_only_the_callers_rows(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a, "fever, body aches, chills")
+    save_for(b, "sneezing, itchy eyes")
+    records = b.get("/saved/export.json").get_json()["saved_results"]
+    assert len(records) == 1 and records[0]["predictions"][0]["condition"] == "Allergic Rhinitis"
+
+
+def test_expired_results_are_purged_on_access(trained, tmp_path):
+    import sqlite3
+
+    app = make_app(trained, tmp_path, RETENTION_DAYS=30)
+    a = browser(app)
+    save_for(a)
+    old = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(timespec="seconds")
+    with sqlite3.connect(tmp_path / "own.db") as conn:
+        conn.execute("UPDATE saved_results SET created_at = ?", (old,))
+    assert "Nothing saved yet" in a.get("/saved").get_data(as_text=True)
+    with sqlite3.connect(tmp_path / "own.db") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM saved_results").fetchone()[0] == 0
+
+
+def test_retention_is_configurable_and_validated(trained, tmp_path):
+    html = make_app(trained, tmp_path, RETENTION_DAYS=7).test_client().get("/privacy").get_data(as_text=True)
+    assert "7 days" in html
+    with pytest.raises(ValueError):
+        make_app(trained, tmp_path, RETENTION_DAYS=0)
+
+
+def test_privacy_page_states_what_is_stored_and_never_stored(client):
+    html = client.get("/privacy").get_data(as_text=True)
+    assert "What is stored" in html and "What is never stored" in html
+    assert "30 days" in html and "no accounts" in html
+    assert "never the symptoms you type" in html
+    assert "AI summary" not in html  # only mentioned when the feature is switched on
+
+
+def test_privacy_page_mentions_ai_summary_only_when_enabled(trained, tmp_path):
+    app = make_app(trained, tmp_path, LLM_EXPLAINER=object())
+    assert "AI summary" in app.test_client().get("/privacy").get_data(as_text=True)
+
+
+def test_delete_all_removes_only_my_rows_and_needs_confirmation(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a)
+    save_for(a, "sneezing, itchy eyes")
+    save_for(b)
+
+    # Without the confirmation box nothing is deleted.
+    page = a.post("/saved/delete-all", data={"csrf_token": TOKEN}, follow_redirects=True).get_data(as_text=True)
+    assert "Tick the box to confirm" in page
+    assert "Allergic Rhinitis" in a.get("/saved").get_data(as_text=True)
+
+    page = a.post("/saved/delete-all", data={"csrf_token": TOKEN, "confirm": "yes"}, follow_redirects=True).get_data(as_text=True)
+    assert "Deleted 2 saved results" in page
+    assert "Nothing saved yet" in a.get("/saved").get_data(as_text=True)
+    assert "Influenza" in b.get("/saved").get_data(as_text=True)  # b untouched
+
+
+def test_delete_all_requires_csrf(client):
+    assert client.post("/saved/delete-all", data={"confirm": "yes"}).status_code == 400
+
+
+def test_footer_links_to_privacy_page(client):
+    assert 'href="/privacy"' in client.get("/").get_data(as_text=True)

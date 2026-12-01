@@ -6,12 +6,14 @@ import hmac
 import json
 import os
 import secrets
+from datetime import timedelta
 from pathlib import Path
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 
 from healthtrack.api import create_api_blueprint
 from healthtrack.followup import apply_answer, describe_answer
+from healthtrack.privacy import DEFAULT_RETENTION_DAYS, owner_id, retention_days
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.referrals import CONDITION_SPECIALISTS, SEVERITY_LEVELS
 from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
@@ -40,12 +42,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         MODEL_PATH=os.environ.get("MODEL_PATH", str(DEFAULT_MODEL_PATH)),
         METRICS_PATH=os.environ.get("METRICS_PATH", str(DEFAULT_METRICS_PATH)),
         MAX_CONTENT_LENGTH=16 * 1024,
+        RETENTION_DAYS=os.environ.get("RETENTION_DAYS", DEFAULT_RETENTION_DAYS),  # saved results expire after this
+        SESSION_COOKIE_SAMESITE="Lax",
         API_RATE_LIMIT=30,  # requests per client IP ...
         API_RATE_WINDOW=60,  # ... per this many seconds
     )
     if test_config:
         app.config.update(test_config)
 
+    retention = retention_days(app.config["RETENTION_DAYS"])
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=retention)  # the anonymous id outlives the browser tab
     model = ensure_model(Path(app.config["MODEL_PATH"]))
     store = ResultStore(app.config["DB_PATH"])
     limiter = RateLimiter(app.config["API_RATE_LIMIT"], app.config["API_RATE_WINDOW"])
@@ -121,6 +127,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         text = explainer.summarize(result)
         return render_results(result, ai_summary=text, ai_failed=text is None)
 
+    def current_owner() -> str:
+        """Anonymous id of this browser; also removes expired rows so they never linger or show up."""
+        session.permanent = True
+        store.purge_expired(retention)
+        return owner_id(session)
+
     @app.post("/save")
     def save():
         # Re-run the prediction server-side; never trust scores sent by the browser.
@@ -132,13 +144,13 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not result.ok:
             flash("There is nothing to save because no prediction could be made.", "error")
             return redirect(url_for("index"))
-        store.save(result.known, result.predictions)
+        store.save(current_owner(), result.known, result.predictions)
         flash("Result saved.", "success")
         return redirect(url_for("saved"))
 
     @app.get("/saved")
     def saved():
-        everything = store.list()
+        everything = store.list(current_owner())
         query = clean_query(request.args.get("q"))
         return render_template(
             "saved.html", results=filter_results(everything, query), total=len(everything), query=query
@@ -146,7 +158,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/saved/<int:result_id>")
     def saved_detail(result_id: int):
-        result = store.get(result_id)
+        result = store.get(current_owner(), result_id)
         if result is None:
             abort(404)
         return render_template("saved_detail.html", r=result)
@@ -156,19 +168,33 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/saved/export.json")
     def export_json():
-        body = json.dumps({"saved_results": to_records(store.list())}, indent=2)
+        body = json.dumps({"saved_results": to_records(store.list(current_owner()))}, indent=2)
         return download(body, "application/json", "healthtrack-saved-results.json")
 
     @app.get("/saved/export.csv")
     def export_csv():
-        return download(to_csv(store.list()), "text/csv", "healthtrack-saved-results.csv")
+        return download(to_csv(store.list(current_owner())), "text/csv", "healthtrack-saved-results.csv")
 
     @app.post("/saved/<int:result_id>/delete")
     def delete_saved(result_id: int):
-        if not store.delete(result_id):
-            abort(404)
+        if not store.delete(current_owner(), result_id):
+            abort(404)  # also what another session gets when it guesses this id
         flash("Saved result deleted.", "success")
         return redirect(url_for("saved"))
+
+    @app.post("/saved/delete-all")
+    def delete_all_saved():
+        if request.form.get("confirm") != "yes":
+            flash("Tick the box to confirm before deleting everything.", "error")
+            return redirect(url_for("privacy"))
+        count = store.delete_all(current_owner())
+        flash(f"Deleted {count} saved result{'s' if count != 1 else ''}.", "success")
+        return redirect(url_for("privacy"))
+
+    @app.get("/privacy")
+    def privacy():
+        owned = store.list(current_owner())
+        return render_template("privacy.html", retention_days=retention, saved_count=len(owned), ai_enabled=explainer is not None)
 
     @app.get("/model")
     def model_insights():

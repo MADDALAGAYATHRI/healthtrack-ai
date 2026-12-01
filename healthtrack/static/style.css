@@ -358,3 +358,17 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
   .severity, .ai-summary form { display: none !important; }
   .page-grid.with-aside { grid-template-columns: 1fr; }
 }
+
+/* ---------- privacy ---------- */
+.model-card-list { margin: 0; display: grid; gap: .25rem 1.5rem; }
+.model-card-list dt { font-weight: 700; margin-top: .5rem; }
+.model-card-list dd { margin: 0; color: var(--muted); max-width: 75ch; }
+@media (min-width: 48rem) { .model-card-list { grid-template-columns: 14rem 1fr; } .model-card-list dt { margin-top: 0; } }
+.panel ul { color: var(--muted); max-width: 75ch; }
+.delete-all { display: grid; gap: .75rem; justify-items: start; }
+.confirm { display: flex; gap: .5rem; align-items: flex-start; cursor: pointer; }
+.confirm input { margin-top: .3rem; width: 1.1rem; height: 1.1rem; accent-color: var(--danger); }
+.danger-button { font: inherit; font-weight: 650; cursor: pointer; background: var(--danger); color: #fff; border: 0; border-radius: 6px; padding: .65rem 1.2rem; }
+.danger-button:hover { filter: brightness(.9); }
+.site-footer .footer-links { margin: 1rem 0 0; background: none; border: 0; padding: 0; color: inherit; }
+.footer-links a { color: var(--pine); }
