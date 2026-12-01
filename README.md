@@ -48,7 +48,7 @@ python -m pytest
 | `make train` | Train, compare models, write `models/metrics.json` |
 | `make run` | Dev server on port 5050 (`make run PORT=8000` to change) |
 | `make test` | Run the test suite |
-| `python scripts/evaluate_vignettes.py` | Triage evaluation on the 49 hand-written vignettes (`--details` lists each) |
+| `python scripts/evaluate_vignettes.py` | Triage evaluation on the 55 hand-written vignettes (`--details` lists each) |
 | `make docker-build` / `make docker-run` | Build and run the container on port 8080 |
 
 ### Docker
@@ -84,6 +84,9 @@ All optional, read from the environment:
    `fever, chills, body aches`), or pick them from the symptom list. Everyday phrases
    such as "tummy ache" or "throwing up" are mapped to the model's terms.
    You can filter the symptom list, or start from one of the examples in the sidebar.
+   Write it the way you would say it: "no fever but chills" or "without cough" are understood, and a
+   typo such as "hedache" is offered a correction. Anything negated or corrected is shown on an
+   **Is this what you meant?** page first, and nothing is checked until you confirm or edit it.
 2. Choose **Check symptoms** to see ranked conditions with confidence bars. Each condition
    says which of your symptoms drove it ("Mostly because of: chills, body aches").
 3. If the top matches are close, **Help narrow it down** asks up to three yes/no questions and
@@ -96,8 +99,8 @@ All optional, read from the environment:
    symptoms such as blurred vision. A severe symptom such as high fever or chest pain makes the
    case severe whatever you selected. If you leave severity as "Not sure" the advice is "see a doctor",
    never self-care: only an explicit "Mild" earns self-care wording.
-   The optional **More details** (how long, how it started, severity 1-10) can only raise the care
-   level, and the page lists what raised it ("Raised because: fever for 4 days"). Try `fever, cough,
+   The optional **More details** (how long, how it started, severity 1-10, age group) can only raise
+   the care level (a baby under 1 or an adult 65+ is never advised self-care), and the page lists what raised it ("Raised because: fever for 4 days"). Try `fever, cough,
    body aches` + Mild + 4 days, or `severe headache` + Sudden.
 5. If you enter an urgent combination (for example `chest pain, shortness of breath`), a red
    **Get urgent medical help** banner appears above the results, whatever the model predicts.
@@ -106,6 +109,9 @@ All optional, read from the environment:
 7. Choose **Save result** to keep a copy, or **Print or save as PDF**. **Saved results** lists
    them, filters them by symptom or condition (works with or without JavaScript), opens a
    detail page with the full ranking, deletes them, and exports everything as **CSV** or **JSON**.
+   Add a result to a named **diary episode** when you save it: **Diary** shows a day-by-day timeline
+   of how your symptoms changed. A saved result can also be downloaded as **FHIR-style JSON**
+   (illustrative, not a validated FHIR profile).
    Saved results are private to your browser and expire after 30 days; **Privacy and your data**
    (footer, `/privacy`) says exactly what is stored and has a confirmed **Delete all my data** button.
 8. **How the model works** (`/model`) shows the model comparison, per-condition precision,
@@ -166,6 +172,10 @@ curl -s -H 'Content-Type: application/json' \
 | Extra: vignette safety evaluation (under-triage metric) | - | `vignettes.py`, `scripts/evaluate_vignettes.py`, `tests/vignettes.json` |
 | Extra: per-session ownership, expiry, privacy page | - | `storage.py`, `privacy.py`, `templates/privacy.html` |
 | Extra: calibration, unusual-combination guard, reliability chart | - | `ml/calibration.py`, `templates/model.html` |
+| Extra: negation and typo handling with a confirm step | - | `interpret.py`, `templates/confirm.html` |
+| Extra: age group as a safety escalator and plausibility filter | - | `context.py`, `safety.py` |
+| Extra: symptom diary (named episodes, day-by-day timeline) | - | `diary.py`, `templates/timeline.html` |
+| Extra: illustrative FHIR R4-shaped export | - | `fhir.py` |
 | Extra: model insights page and model card | - | `ml/evaluation.py`, `insights.py`, `templates/model.html` |
 | Extra: saved-result detail, filter, CSV/JSON export | - | `saved_results.py`, `templates/saved_detail.html` |
 | Extra: JSON API with per-IP rate limiting | - | `api.py`, `ratelimit.py` |
@@ -180,7 +190,10 @@ healthtrack/
   service.py        Glue: parse -> red flags -> predict -> explain -> follow-ups
   symptoms.py       Parsing, normalisation, synonyms, validation (no ML imports)
   safety.py         Red-flag rules and duration/onset/score rules, as data, independent of the model
-  context.py        Validated optional duration, onset and 1-10 severity score
+  context.py        Validated optional duration, onset, 1-10 severity score and age group
+  interpret.py      Negation and typo reading with explicit confirmation (no ML imports)
+  diary.py          Episode names and the day-by-day timeline
+  fhir.py           Illustrative FHIR R4-shaped export and a structure check
   referrals.py      Severity, which specialist to see and how soon (data tables + one function)
   followup.py       Picks distinguishing yes/no questions; folds answers into the form
   insights.py       Shapes models/metrics.json for the /model page (colour levels, sorting)
@@ -200,7 +213,7 @@ scripts/generate_dataset.py   Seeded synthetic dataset generator
 scripts/evaluate_vignettes.py Triage evaluation report (exit code 1 on any under-triage)
 data/symptom_data.csv         Generated dataset (3,000 rows, 50 symptoms, 15 conditions)
 models/metrics.json           Evaluation report from the last training run
-tests/                        381 tests (+ vignettes.json)
+tests/                        521 tests (+ vignettes.json)
 docs/DEMO_SCRIPT.md           Talk track for the demo video
 Dockerfile, Makefile, .github/workflows/tests.yml
 ```
@@ -211,6 +224,7 @@ Dockerfile, Makefile, .github/workflows/tests.yml
 POST /check  (app.py: CSRF, thin route)        POST /api/predict  (api.py: rate limit, JSON only)
    |                                               |
    v                                               |
+interpret.interpret     negation / typos -> confirm page first |
 followup.apply_answer   fold a Yes/No answer       |
    |                                               |
    v                                               v
@@ -367,9 +381,9 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
 - **One gunicorn worker in Docker.** The rate limiter, and the session key if `SECRET_KEY` is not
   set, live in process memory, so several workers would not share them; threads handle
   concurrency instead.
-- **Vignette evaluation and why under-triage is the safety metric.** `tests/vignettes.json` holds 49
-  hand-written cases (14 emergency, 10 urgent, 13 see-a-doctor, 12 self-care, 9 using duration, onset
-  or score) that go through `service.run_check`, exactly as the app does. Accuracy treats a
+- **Vignette evaluation and why under-triage is the safety metric.** `tests/vignettes.json` holds 55
+  hand-written cases (16 emergency, 11 urgent, 15 see-a-doctor, 13 self-care; 15 of them use duration,
+  onset, score or age) that go through `service.run_check`, exactly as the app does. Accuracy treats a
   too-cautious answer and a too-relaxed one as equally wrong, which hides the difference that matters:
   telling someone with an emergency to rest at home can hurt them, while telling someone with a
   cold to see a doctor only costs time. So `scripts/evaluate_vignettes.py` reports **under-triage**
@@ -415,6 +429,44 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
   23% of 2,000 random symptom sets, so it is a coarse guard, not a reliable out-of-distribution
   detector. A single symptom is never "a combination". A model file saved before calibration is
   retrained instead of used silently.
+- **Interpreting free text, and why a confirm step.** People write "no fever but chills" and
+  "hedache". `interpret.py` splits on commas and "but", reads a leading negation word (no, not,
+  without, never had, don't have...), splits a negated list ("no fever or cough") and keeps symptom
+  names that contain "and" whole ("cold hands and feet"). Typos get up to three `difflib` suggestions
+  (similarity 0.75, words of 4+ letters). The risk with any such parser is a silent wrong guess, so
+  nothing is applied silently: negations and corrections appear on a confirm page, the user must pick
+  each correction (radio buttons with no default, `required`), and the server re-derives the
+  offered (typo, choice) pairs itself, so a forged correction is ignored and an unconfirmed typo is left
+  out. A symptom entered both as present and absent counts as present, so negation can never hide a red
+  flag. **Trade-off:** clean input with nothing to interpret goes straight to results (its "Based on"
+  line already shows how it was read), so the confirm step is "whenever the reading differs from the
+  words", not on every check, to avoid a pointless extra click. Unrecognised words with no suggestion
+  are reported on the results page as before. English only, and "no" negation is a fixed list of
+  phrases, not language understanding.
+- **Age can only raise caution, and never reweights the model.** The age group joins the same
+  `ContextRule`s as duration and score (a rule may now be conditioned on an age band), so the care
+  level is still a maximum. A small table hides conditions that are very unlikely for an age group
+  (Type 2 Diabetes and Hypertension under 1: **illustrative, not clinical**). It only *removes* entries,
+  never recomputes or renormalises the rest (a test checks the remaining scores are identical), and the
+  page lists what was hidden. There is no real data to justify reweighting. The age group is used for
+  the check and not stored with saved results. **Sex is deliberately not collected:** none of the 15
+  conditions is sex-specific, so it would change nothing, and pregnancy advice is something the project
+  must not give.
+- **Diary = a name on saved rows.** An episode is an optional, validated name (letters, digits,
+  spaces, hyphen, apostrophe, full stop; 40 characters; compared case-insensitively) stored on the
+  existing saved-result row, so session ownership, 30-day expiry and delete-all work with no new
+  code, and a migration adds the column to existing databases. The timeline groups entries by UTC day,
+  shows an accessible symptom-by-day matrix and what was new or no longer reported, and uses the
+  spelling first used. Trade-off: because entries expire after 30 days, a long episode loses its
+  oldest days, and days are UTC, not local.
+- **FHIR export: shaped like FHIR, honest about not being validated.** One `Observation` per symptom
+  (preliminary, survey, `valueBoolean`) and one `Condition` per suggestion with
+  `verificationStatus` **unconfirmed** and a note that the score is not a probability of illness, in a
+  collection `Bundle` with deterministic ids. No SNOMED/ICD/LOINC codes are invented (the symptom names
+  have no validated mapping, so everything is plain `text`), there is no `Patient` (no identity is
+  stored), and the bundle and each resource are tagged "illustrative, not a validated FHIR profile".
+  `validate_bundle` checks the structure documented in `fhir.py` and nothing more: it is not a FHIR
+  validator. Values are JSON-encoded, so hostile text stays data.
 - **Model file not committed.** `*.joblib` is git-ignored and rebuilt on demand (at build time in
   Docker), so a pickle built with one scikit-learn version is never loaded by another.
   `metrics.json` is committed.
@@ -442,6 +494,9 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
 - No secrets in the repo or the Docker image: `SECRET_KEY` and `ANTHROPIC_API_KEY` come from the
   environment. Tests remove `ANTHROPIC_API_KEY` and use a fake client, so they never call the network.
 - The container runs as an unprivileged user.
+- The confirm step re-derives its offered corrections on the server, so a forged correction is
+  ignored; every new POST route (`/edit`, `/saved/delete-all`) is CSRF-protected. Episode names are
+  whitelisted and auto-escaped, and the FHIR export is JSON-encoded and served as a download.
 - Saved results are scoped to a random anonymous session id; another session cannot read, export or
   delete them, even by guessing ids (tested), and they expire (30 days by default).
 - Not in scope (per the brief): authentication and deployment. Without accounts, access to your saved
@@ -457,17 +512,19 @@ treatment, medication or dosing advice.
   chose Mild and nothing raised it. When nothing can be assessed the advice is "see a doctor".
 - **The rules are illustrative, not clinical.** Every threshold and combination was written for this
   demo, with no clinical validation. The vignette set was written by the same author as the rules.
+- **Details, age and negations can only make advice more cautious.** Negations and typo
+  corrections are never applied without confirmation, and a symptom entered both ways counts as present.
 - **No reassurance wording** and no medication advice appear anywhere. The optional AI summary can
   only reword an already-computed result and cannot decide triage.
 - **Confidence is not probability of illness.** Scores are calibrated to the synthetic generator only.
 - **Unusual combinations are declined**, but the guard is coarse (about 2% of realistic inputs and
   23% of random ones).
-- **Never built, on purpose:** treatment or dosing advice, paediatric or pregnancy advice, LLM-decided
+- **Never built, on purpose:** treatment or dosing advice, collecting sex (no condition here is sex-specific), paediatric or pregnancy advice, LLM-decided
   triage, translated red-flag text, voice input, location lookup, or logging symptom text.
 
 ## Testing
 
-`python -m pytest` runs 381 tests:
+`python -m pytest` runs 521 tests:
 
 | File | Covers |
 |---|---|
@@ -476,8 +533,11 @@ treatment, medication or dosing advice.
 | `test_followup.py` | Suggestions and their reasons, *Yes* raises and *No* lowers confidence, unmentioned symptoms stay neutral, form handling, describing what an answer changed |
 | `test_referrals.py` | Every condition has a specialist, severity parsing and overrides, urgency per severity, red-flag wording, also-relevant specialists, grammar |
 | `test_safety.py` | Every red-flag rule, partial combinations, benign input, vocabulary coverage, alert surviving a failed prediction |
-| `test_vignettes.py` | The 49 vignettes: every emergency reaches emergency, zero under-triage, metric definitions, the regressions the evaluation found |
-| `test_context.py` | Validation of duration/onset/score, every context rule and its reason text, below-threshold cases, details never lower urgency |
+| `test_vignettes.py` | The 55 vignettes: every emergency reaches emergency, zero under-triage, metric definitions, the regressions the evaluation found |
+| `test_context.py` | Validation of duration/onset/score/age, every context rule and its reason text, below-threshold cases, details never lower urgency |
+| `test_interpret.py` | Negation patterns, "no fever but chills", names containing "and", typo suggestions, nothing applied unless confirmed, forged corrections ignored, bad input |
+| `test_diary.py` | Episode-name validation, timeline order, merging a day, new/dropped symptoms, matrix |
+| `test_fhir.py` | Bundle shape, unconfirmed conditions, no invented codes or identity, references and stable ids, each structural problem caught, hostile text stays data |
 | `test_calibration.py` | Temperature scaling and ECE on known data, `metrics.json` schema, "kept version has lower log loss", unusual-combination guard, stale model retrained, `/model` view data |
 | `test_insights.py` | Metrics schema, confusion matrix shape and row sums, colour levels |
 | `test_saved_results.py`, `test_storage.py` | Filtering, JSON/CSV export, formula-injection guard, SQLite store: owner scoping, expiry boundary, migration of an old database, SQL-injection text stored as plain data |
@@ -491,6 +551,12 @@ treatment, medication or dosing advice.
   not real epidemiology. Do not use it for real health decisions.
 - 50 symptoms and 15 conditions only; unrecognised symptoms are reported and ignored. There is no
   ear, eye or general body-pain symptom, so those cannot be recognised yet.
+- Negation and typo reading is English-only and rule-based. The typo cut-off is a judgement call: a
+  genuinely different symptom that happens to look like a known one would be offered as a correction
+  (never applied without a click), and a badly mangled word gets none.
+- The FHIR export is illustrative: it is not validated against any FHIR profile or server, and carries
+  no clinical codes.
+- Diary days are UTC and entries expire with everything else after 30 days.
 - The vignette results (100%, 0% under-triage) come from cases written alongside the rules: they
   protect against regressions but are not evidence of real-world safety.
 - Calibration and the reliability table describe the synthetic generator, not real patients.
@@ -545,9 +611,12 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
   forced; per-session ownership, expiry, migration and `/privacy`; `context.py` with data-driven
   `ContextRule`s and the "Raised because" display; `ml/calibration.py`, the unusual-combination
   guard, and the reliability table and chart.
+- Fourth session (Tier 2 of that spec): `interpret.py` and the confirm page; the age group
+  (`ContextRule.age_band`, the plausibility filter); `diary.py`, episodes in storage and the timeline;
+  `fhir.py` with its structure check and export route.
 
 **What was run to verify it:**
-- The full suite before every commit (60 -> 381 tests passing); suite also run on Python 3.12 in
+- The full suite before every commit (60 -> 521 tests passing); suite also run on Python 3.12 in
   an isolated environment.
 - Each feature exercised in Chrome on the running app (including keyboard-only Yes/No answers),
   with the console checked for errors and CSP violations.
@@ -559,10 +628,15 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
 - Vignette evaluation run before and after the rule fixes (87.5% accuracy and 12.5% under-triage,
   then 100% and 0%); the migration was run on the real development database (a backup was taken
   first); delete-all, the confirmation box and the calibration chart were clicked through in Chrome.
+- Tier 2 features were each clicked through in Chrome: the confirm page with a typo and a negation,
+  an infant case with a hidden condition, saving two checks into one episode and viewing the
+  timeline, the FHIR link, and a fetch of the export that was checked for content type, resource
+  types and the "unconfirmed" status.
 - Calibration numbers were first explored in a throwaway script, then reproduced by `make train`.
 
-**Things the assistant got wrong and corrected in the third session:** three of its own test
-assertions (a bin boundary, a threshold case that legitimately triggered another rule, and two
+**Things the assistant got wrong and corrected in the third and fourth sessions:** several of its own
+test assertions (a bin boundary, a threshold case that legitimately triggered another rule, several
+that could not fail because of a trailing `or True`, and a date that landed on "today") (a bin boundary, a threshold case that legitimately triggered another rule, and two
 assertions that could not fail), and the README's claim that Naive Bayes is overconfident here
 (the data showed slightly under-confident; the wording now says so).
 
