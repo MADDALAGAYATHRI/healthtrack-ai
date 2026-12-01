@@ -189,9 +189,27 @@ def test_answering_yes_reruns_prediction_with_symptom_added(client):
 
 def test_answering_no_rules_symptom_out_and_stops_asking(client):
     html = post(client, "/check", symptoms="fever, cough", answer_no="chills").get_data(as_text=True)
-    assert "Ruled out: chills" in html
+    assert "Not present: chills" in html
     assert 'name="answer_yes" value="chills"' not in html
     assert 'name="ruled_out" value="chills"' in html
+
+
+def test_answering_no_changes_the_ranking_and_says_so(client):
+    html = post(client, "/check", symptoms="fever, cough", answer_no="chills").get_data(as_text=True)
+    assert "You said you don&#39;t have <strong>chills</strong>" in html or "don't have <strong>chills</strong>" in html
+    assert "<strong>COVID-19</strong> is now the top match" in html
+    assert re.search(r'Top match</span>COVID-19', html)
+
+
+def test_follow_up_questions_explain_why_they_are_asked(client):
+    html = post(client, "/check", symptoms="fever, cough").get_data(as_text=True)
+    assert re.search(r"Common in Influenza \(\d+% of cases\), less so in COVID-19", html)
+
+
+def test_single_remaining_match_says_nothing_is_left_to_narrow(client):
+    html = post(client, "/check", symptoms="fever, cough", answer_yes="chills").get_data(as_text=True)
+    assert "nothing left to narrow down" in html
+    assert "You said you have <strong>chills</strong>" in html
 
 
 # ---------- red-flag safety layer ----------

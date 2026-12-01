@@ -31,7 +31,10 @@ If the result contains urgent alerts, start by telling the reader to seek urgent
 
 def build_prompt(result: CheckResult) -> str:
     """The only data sent to the LLM: symptom names and our model's output."""
-    lines = [f"Symptoms entered: {', '.join(result.known)}", "Ranked conditions from the model:"]
+    lines = [f"Symptoms entered: {', '.join(result.known)}"]
+    if result.ruled_out:
+        lines.append(f"Symptoms the user does not have: {', '.join(result.ruled_out)}")
+    lines.append("Ranked conditions from the model:")
     for p in result.predictions:
         reasons = ", ".join(result.reasons.get(p.condition, [])) or "none listed"
         lines.append(f"- {p.condition}: {p.confidence:.0%} match (mainly because of: {reasons})")

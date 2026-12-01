@@ -11,7 +11,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 
 from healthtrack.api import create_api_blueprint
-from healthtrack.followup import apply_answer
+from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
 from healthtrack.insights import build_insights, load_metrics
@@ -103,7 +103,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             result = run_check(raw, model, ruled_out)
         except SymptomInputError as error:
             return render_form(raw, str(error)), 400
-        return render_results(result)
+        return render_results(result, effect=describe_answer(request.form, model, result.predictions))
 
     @app.post("/summary")
     def summary():

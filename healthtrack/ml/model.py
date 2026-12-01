@@ -59,8 +59,13 @@ class SymptomModel:
                 row[0, idx] = 1.0
         return row
 
-    def predict(self, symptoms: Iterable[str], top_k: int = DEFAULT_TOP_K) -> list[Prediction]:
+    def predict(
+        self, symptoms: Iterable[str], top_k: int = DEFAULT_TOP_K, absent: Iterable[str] = ()
+    ) -> list[Prediction]:
         """Rank likely conditions with confidence scores.
+
+        `absent` lists symptoms the user explicitly said they do NOT have. Symptoms
+        that are simply not mentioned stay neutral.
 
         Raises:
             UnrecognisedSymptomsError: no supplied symptom is in the vocabulary.
@@ -73,7 +78,7 @@ class SymptomModel:
                 "None of those symptoms are in our database yet. Try common terms such as fever, cough or headache."
             )
 
-        probabilities = self._estimator.predict_proba(row)[0]
+        probabilities = self._apply_absent(self._estimator.predict_proba(row)[0], absent)
         ranked = sorted(
             (Prediction(str(c), float(p)) for c, p in zip(self._estimator.classes_, probabilities)),
             key=lambda pred: pred.confidence,
@@ -86,16 +91,35 @@ class SymptomModel:
             )
         return [p for p in ranked if p.confidence >= DISPLAY_FLOOR][:top_k]
 
-    def symptom_likelihoods(self, conditions: list[str]) -> np.ndarray | None:
-        """P(symptom | condition) as one row per condition (columns follow self.symptoms).
+    def _presence(self) -> np.ndarray | None:
+        """P(symptom present | condition) from the training counts, one row per condition.
 
-        Returns None for estimators without per-feature log probabilities.
+        Add-one smoothing keeps a symptom never seen with a condition unlikely
+        rather than impossible. None for estimators without per-class counts.
         """
-        log_probs = getattr(self._estimator, "feature_log_prob_", None)
-        if log_probs is None:
+        feature_count = getattr(self._estimator, "feature_count_", None)
+        class_count = getattr(self._estimator, "class_count_", None)
+        if feature_count is None or class_count is None:
             return None
-        rows = [self.conditions.index(condition) for condition in conditions]
-        return np.exp(log_probs[rows])
+        return (feature_count + 1) / (class_count[:, None] + 2)
+
+    def symptom_presence(self, conditions: list[str]) -> np.ndarray | None:
+        """Rows of P(symptom present | condition) for `conditions` (columns follow self.symptoms)."""
+        presence = self._presence()
+        if presence is None:
+            return None
+        return presence[[self.conditions.index(condition) for condition in conditions]]
+
+    def _apply_absent(self, probabilities: np.ndarray, absent: Iterable[str]) -> np.ndarray:
+        """Bayes update for explicitly denied symptoms: multiply each condition by
+        1 - P(symptom present | condition), then renormalise."""
+        columns = [self._index[s] for s in dict.fromkeys(absent) if s in self._index]
+        presence = self._presence()
+        if not columns or presence is None:
+            return probabilities
+        log_posterior = np.log(np.maximum(probabilities, 1e-300)) + np.log1p(-presence[:, columns]).sum(axis=1)
+        posterior = np.exp(log_posterior - log_posterior.max())
+        return posterior / posterior.sum()
 
     def explain(self, symptoms: Iterable[str], condition: str) -> list[tuple[str, float]]:
         """Rank the entered symptoms by how strongly each one points to `condition`.

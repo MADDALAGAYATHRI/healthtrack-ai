@@ -179,6 +179,12 @@ a.secondary { color: var(--pine); font-weight: 600; }
   background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: .6rem .9rem; margin: 0 0 .5rem;
 }
 .followup-answers { display: flex; gap: .5rem; }
+.followup-question { flex: 1 1 18rem; }
+.followup-why { display: block; font-size: .82rem; color: var(--muted); margin-top: .15rem; }
+.answer-effect {
+  background: var(--pine-light); border-left: 4px solid var(--pine); border-radius: 4px;
+  padding: .75rem 1rem; margin: 0 0 1.5rem;
+}
 .answer-yes, .answer-no {
   font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; padding: .35rem 1.1rem; min-width: 4rem;
 }

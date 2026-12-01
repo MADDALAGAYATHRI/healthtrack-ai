@@ -50,7 +50,7 @@ def result_to_json(result: CheckResult) -> dict:
             {"condition": p.condition, "confidence": round(p.confidence, 4), "reasons": result.reasons.get(p.condition, [])}
             for p in result.predictions
         ]
-        payload["follow_up_questions"] = result.followups
+        payload["follow_up_questions"] = [f.symptom for f in result.followups]
     return payload
 
 

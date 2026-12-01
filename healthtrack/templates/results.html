@@ -3,8 +3,16 @@
 {% block content %}
 <section class="intro">
   <h1>{% if result.ok %}Possible conditions{% else %}We couldn't suggest a condition{% endif %}</h1>
-  <p class="symptom-summary">Based on: {{ result.known|join(", ") if result.known else "no recognised symptoms" }}</p>
+  <p class="symptom-summary">Based on: {{ result.known|join(", ") if result.known else "no recognised symptoms" }}{% if result.ruled_out %}. Not present: {{ result.ruled_out|join(", ") }}{% endif %}</p>
 </section>
+
+{% if effect %}
+  <p class="answer-effect" role="status">
+    You said you {{ "have" if effect.has_it else "don't have" }} <strong>{{ effect.symptom }}</strong>.
+    {{ effect.condition }}: {{ "%.0f"|format(effect.before * 100) }}% &rarr;
+    {% if effect.after is not none %}{{ "%.0f"|format(effect.after * 100) }}%{% else %}no longer a likely match{% endif %}{% if effect.new_top %}; <strong>{{ effect.new_top }}</strong> is now the top match{% endif %}.
+  </p>
+{% endif %}
 
 {% if result.alerts %}
   <section class="urgent" role="alert" aria-labelledby="urgent-heading">
@@ -62,25 +70,26 @@
     {% if result.followups %}
     <section class="followups" aria-labelledby="followup-heading">
       <h2 id="followup-heading">Help narrow it down</h2>
-      <p class="hint">These symptoms best separate your top matches. Answering re-checks your result.</p>
-      {% for symptom in result.followups %}
+      <p class="hint">These symptoms best separate your top matches. Both answers re-check your result.</p>
+      {% for q in result.followups %}
         <form method="post" action="{{ url_for('check') }}" class="followup">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
           <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
-          <span class="followup-question">Do you also have <strong>{{ symptom }}</strong>?</span>
+          <span class="followup-question">Do you also have <strong>{{ q.symptom }}</strong>?
+            <span class="followup-why">Common in {{ q.more_common_in }} ({{ "%.0f"|format(q.more_rate * 100) }}% of cases), less so in {{ q.less_common_in }} ({{ "under 1" if q.less_rate < 0.01 else "%.0f"|format(q.less_rate * 100) }}%).</span>
+          </span>
           <span class="followup-answers">
-            <button type="submit" name="answer_yes" value="{{ symptom }}" class="answer-yes"
-                    aria-label="Yes, I have {{ symptom }}">Yes</button>
-            <button type="submit" name="answer_no" value="{{ symptom }}" class="answer-no"
-                    aria-label="No, I don't have {{ symptom }}">No</button>
+            <button type="submit" name="answer_yes" value="{{ q.symptom }}" class="answer-yes"
+                    aria-label="Yes, I have {{ q.symptom }}">Yes</button>
+            <button type="submit" name="answer_no" value="{{ q.symptom }}" class="answer-no"
+                    aria-label="No, I don't have {{ q.symptom }}">No</button>
           </span>
         </form>
       {% endfor %}
     </section>
-    {% endif %}
-    {% if result.ruled_out %}
-      <p class="ruled-out">Ruled out: {{ result.ruled_out|join(", ") }}</p>
+    {% elif result.predictions|length == 1 %}
+      <p class="ruled-out">Only one condition matches well, so there is nothing left to narrow down.</p>
     {% endif %}
 
     <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>

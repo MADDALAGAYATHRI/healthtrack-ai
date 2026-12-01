@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from healthtrack.followup import suggest_followups
+from healthtrack.followup import FollowUp, suggest_followups
 from healthtrack.ml.model import Prediction, PredictionError, SymptomModel
 from healthtrack.safety import RedFlagRule, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
@@ -20,7 +20,7 @@ class CheckResult:
     unknown: list[str] = field(default_factory=list)
     predictions: list[Prediction] = field(default_factory=list)
     reasons: dict[str, list[str]] = field(default_factory=dict)  # condition -> top supporting symptoms
-    followups: list[str] = field(default_factory=list)  # symptoms worth asking about next
+    followups: list[FollowUp] = field(default_factory=list)  # symptoms worth asking about next
     ruled_out: list[str] = field(default_factory=list)  # symptoms the user answered "no" to
     alerts: list[RedFlagRule] = field(default_factory=list)  # urgent combinations, independent of the model
     message: str | None = None  # set when no prediction could be made
@@ -41,15 +41,15 @@ def run_check(raw: str | None, model: SymptomModel, ruled_out: list[str] | None 
     Raises SymptomInputError for invalid input. Model-side failures (nothing
     recognised, low confidence) are returned as a CheckResult with a message,
     so the UI can show a graceful "no prediction" state instead of an error page.
-    `ruled_out` only steers follow-up questions: MultinomialNB treats an absent
-    symptom as "not reported", so it does not change the scores.
+    `ruled_out` holds symptoms the user explicitly said they do not have; they
+    lower conditions where that symptom is common. Unmentioned symptoms stay neutral.
     """
     parsed = parse_symptoms(raw, model.vocabulary)
     result = CheckResult(known=parsed.known, unknown=parsed.unknown)
     result.ruled_out = [s for s in (ruled_out or []) if s not in parsed.known]
     result.alerts = check_red_flags(parsed.known)  # before the model, so it applies even if prediction fails
     try:
-        result.predictions = model.predict(parsed.known)
+        result.predictions = model.predict(parsed.known, absent=result.ruled_out)
     except PredictionError as error:
         result.message = str(error)
         return result
