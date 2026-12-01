@@ -15,7 +15,7 @@ It is a **fictional demo** trained on **synthetic data**: it is not medical advi
 ```bash
 git clone <this-repo-url> && cd healthtrack-ai
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt          # add requirements-dev.txt for the property-based tests
 
 python -m healthtrack.app                              # http://127.0.0.1:5000
 ```
@@ -48,6 +48,8 @@ python -m pytest
 | `make train` | Train, compare models, write `models/metrics.json` |
 | `make run` | Dev server on port 5050 (`make run PORT=8000` to change) |
 | `make test` | Run the test suite |
+| `make install-dev` | Also install the dev-only test tool (hypothesis) |
+| `make load` | Short load test of `POST /api/predict` against a running server |
 | `python scripts/evaluate_vignettes.py` | Triage evaluation on the 55 hand-written vignettes (`--details` lists each) |
 | `make docker-build` / `make docker-run` | Build and run the container on port 8080 |
 
@@ -76,6 +78,7 @@ All optional, read from the environment:
 | `DB_PATH`, `MODEL_PATH`, `METRICS_PATH` | Where saved results, the model and the training report live |
 | `RETENTION_DAYS` | How long saved results are kept (default 30; whole days, at least 1) |
 | `ANTHROPIC_API_KEY` | Turns on the optional AI-generated summary |
+| `EVENT_LOG=0` | Turn off the structured event log lines on stderr (on by default) |
 | `FLASK_DEBUG=1` | Flask debug mode (development only) |
 
 ## How to use the app
@@ -121,6 +124,9 @@ All optional, read from the environment:
    2-3 sentence plain-language explanation of the result, clearly labelled as AI-generated.
 
 ### JSON API
+
+The full description is an OpenAPI 3 document: `healthtrack/openapi.json`, also served at `/api/openapi.json`.
+`GET /healthz` reports the model version and uptime.
 
 `POST /api/predict` takes a list or a comma-separated string, plus optional `"severity"`
 (`mild`, `moderate`, `severe`), `"duration_value"` with `"duration_unit"` (`hours` or `days`),
@@ -176,6 +182,10 @@ curl -s -H 'Content-Type: application/json' \
 | Extra: age group as a safety escalator and plausibility filter | - | `context.py`, `safety.py` |
 | Extra: symptom diary (named episodes, day-by-day timeline) | - | `diary.py`, `templates/timeline.html` |
 | Extra: illustrative FHIR R4-shaped export | - | `fhir.py` |
+| Extra: accessibility audit tests | - | `tests/a11y.py`, `tests/test_accessibility.py` |
+| Extra: property-based tests, load test | - | `tests/test_properties.py`, `scripts/load_test_api.py` |
+| Extra: structured logs without symptom text, model version | - | `events.py`, `ml/training.py` |
+| Extra: datasheet, model card, OpenAPI description | - | `docs/DATASHEET.md`, `docs/MODEL_CARD.md`, `healthtrack/openapi.json` |
 | Extra: model insights page and model card | - | `ml/evaluation.py`, `insights.py`, `templates/model.html` |
 | Extra: saved-result detail, filter, CSV/JSON export | - | `saved_results.py`, `templates/saved_detail.html` |
 | Extra: JSON API with per-IP rate limiting | - | `api.py`, `ratelimit.py` |
@@ -194,6 +204,8 @@ healthtrack/
   interpret.py      Negation and typo reading with explicit confirmation (no ML imports)
   diary.py          Episode names and the day-by-day timeline
   fhir.py           Illustrative FHIR R4-shaped export and a structure check
+  events.py         Structured JSON log events that cannot contain user text
+  openapi.json      OpenAPI description of the JSON API (served at /api/openapi.json)
   referrals.py      Severity, which specialist to see and how soon (data tables + one function)
   followup.py       Picks distinguishing yes/no questions; folds answers into the form
   insights.py       Shapes models/metrics.json for the /model page (colour levels, sorting)
@@ -213,8 +225,11 @@ scripts/generate_dataset.py   Seeded synthetic dataset generator
 scripts/evaluate_vignettes.py Triage evaluation report (exit code 1 on any under-triage)
 data/symptom_data.csv         Generated dataset (3,000 rows, 50 symptoms, 15 conditions)
 models/metrics.json           Evaluation report from the last training run
-tests/                        521 tests (+ vignettes.json)
-docs/DEMO_SCRIPT.md           Talk track for the demo video
+tests/                        643 tests (+ vignettes.json)
+scripts/build_docs.py         Generates docs/DATASHEET.md and docs/MODEL_CARD.md (a test fails if they drift)
+scripts/load_test_api.py      Short stdlib load test for the API
+docs/                         DATASHEET.md, MODEL_CARD.md, DEMO_SCRIPT.md (talk track for the demo video)
+requirements-dev.txt          Development-only extras (hypothesis)
 Dockerfile, Makefile, .github/workflows/tests.yml
 ```
 
@@ -467,6 +482,44 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
   stored), and the bundle and each resource are tagged "illustrative, not a validated FHIR profile".
   `validate_bundle` checks the structure documented in `fhir.py` and nothing more: it is not a FHIR
   validator. Values are JSON-encoded, so hostile text stays data.
+- **Accessibility checks, and what they are not.** `tests/a11y.py` is a small standard-library HTML
+  auditor run over 15 rendered page states (including the urgent banner, confirm step and error pages):
+  language, title, one `h1`, heading order, landmarks, a working skip link, an accessible name for every
+  control, label and `aria-describedby` targets, duplicate ids, table headers, radio groups in a
+  fieldset, no positive `tabindex`, no inline script or style. The real colour tokens in `style.css` are
+  checked against WCAG AA (4.5:1). A test feeds it 17 deliberate defects to prove it finds them. I did
+  not use Playwright with axe-core: it needs a browser download and an npm package, and a dependency-free
+  check is runnable by anyone. **It is not axe**: it cannot judge focus order, rendered contrast or
+  screen-reader behaviour, so keyboard tab order was also checked by hand in Chrome.
+- **Property-based tests found a real bug, and one honest exception.** With `hypothesis` (dev-only,
+  `requirements-dev.txt`; the tests skip if it is missing) the parsers and validators are checked to
+  raise only `SymptomInputError` for any text, `csv_safe` output never starts with a formula
+  character, calibration keeps the ranking, and the **rule-based care level never decreases as symptoms
+  or details are added**. It immediately found an under-triage: when extra symptoms made a case an
+  "unusual combination", the no-prediction path ignored severity and dropped an "urgent" case to "see
+  a doctor". The level for an unassessed case is now never below what severity and red flags imply
+  (`referrals.base_urgency`, `service.rule_level`). It also showed the *statistical* unusual-combination
+  guard is not monotonic: adding a symptom can make a case assessable again, and for a user who chose
+  Mild that means self-care instead of the "could not assess" floor of "see a doctor". The rule level
+  itself did not fall. I documented that exception and test it rather than weaken the property, and a
+  mutation check confirmed the property tests fail when the rules are deliberately made non-monotonic.
+  The load test (`scripts/load_test_api.py`) runs against a real in-process server and shows the rate
+  limiter allows exactly its quota under concurrency.
+- **Logs that cannot hold what a user typed.** `events.py` writes one JSON line per event from a fixed
+  allowlist (check completed, red flag fired, no prediction and why, confirm shown, saved, data
+  deleted, API status, model loaded). A field value may only be a number, a boolean or a short
+  identifier-like token (a rule id, a care level); anything else, including any free text, is replaced
+  with `<redacted>` and the field is named, so user text cannot reach the logs even by mistake, and
+  logging never raises. A test pushes a distinctive word through the web routes and the API and checks
+  it appears in no log record. Each trained model gets a stable version (a hash of the dataset, settings
+  and scikit-learn version); `/healthz` reports it with uptime and every saved result is stamped with it.
+  Trade-off: counts and codes are less useful for debugging than the actual input, on purpose.
+- **Generated docs that cannot drift, and an API contract test.** `scripts/build_docs.py` writes the
+  datasheet and model card from the real dataset, generator profiles and `metrics.json`, and a test fails
+  if the committed files differ from what it would write. The OpenAPI description is JSON (PyYAML is not
+  a dependency) and a contract test checks that every documented status is actually returned with a body
+  that validates against its schema, every documented request field is accepted, and no response has an
+  undocumented field.
 - **Model file not committed.** `*.joblib` is git-ignored and rebuilt on demand (at build time in
   Docker), so a pickle built with one scikit-learn version is never loaded by another.
   `metrics.json` is committed.
@@ -480,6 +533,7 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
 | pytest | Tests |
 | gunicorn | Production WSGI server used by the Dockerfile (not imported by the app) |
 | anthropic | Official SDK for the optional AI summary; imported only when `ANTHROPIC_API_KEY` is set |
+| hypothesis (`requirements-dev.txt`) | Property-based tests only; development-only, and the tests skip without it |
 
 ## Security notes
 
@@ -514,6 +568,10 @@ treatment, medication or dosing advice.
   demo, with no clinical validation. The vignette set was written by the same author as the rules.
 - **Details, age and negations can only make advice more cautious.** Negations and typo
   corrections are never applied without confirmation, and a symptom entered both ways counts as present.
+- **One documented exception to "more input never lowers urgency".** The rule-based level never
+  falls. But the statistical "unusual combination" guard is not monotonic: adding a symptom can turn a
+  case that could not be assessed (floor: see a doctor) into an assessable one, which for a user who chose
+  Mild is self-care. Found by property testing; see the decisions.
 - **No reassurance wording** and no medication advice appear anywhere. The optional AI summary can
   only reword an already-computed result and cannot decide triage.
 - **Confidence is not probability of illness.** Scores are calibrated to the synthetic generator only.
@@ -524,7 +582,7 @@ treatment, medication or dosing advice.
 
 ## Testing
 
-`python -m pytest` runs 521 tests:
+`python -m pytest` runs 643 tests (hypothesis-based ones need `pip install -r requirements-dev.txt`):
 
 | File | Covers |
 |---|---|
@@ -537,6 +595,11 @@ treatment, medication or dosing advice.
 | `test_context.py` | Validation of duration/onset/score/age, every context rule and its reason text, below-threshold cases, details never lower urgency |
 | `test_interpret.py` | Negation patterns, "no fever but chills", names containing "and", typo suggestions, nothing applied unless confirmed, forged corrections ignored, bad input |
 | `test_diary.py` | Episode-name validation, timeline order, merging a day, new/dropped symptoms, matrix |
+| `test_accessibility.py` | Markup audit of 15 page states, the auditor catching 17 deliberate defects, WCAG contrast of the real palette |
+| `test_properties.py` | Parsers never crash, `csv_safe`, calibration ranking, the rule-based care level never decreases, the documented non-monotonic exception, a regression found by hypothesis |
+| `test_events.py` | Log redaction, one event per outcome, a distinctive input never in any log line, `/healthz`, model version and its migration |
+| `test_openapi.py` | Contract test of the API against `openapi.json`, generated docs up to date |
+| `test_load.py` | A real in-process server under concurrency: no errors, the rate limiter allows exactly its quota |
 | `test_fhir.py` | Bundle shape, unconfirmed conditions, no invented codes or identity, references and stable ids, each structural problem caught, hostile text stays data |
 | `test_calibration.py` | Temperature scaling and ECE on known data, `metrics.json` schema, "kept version has lower log loss", unusual-combination guard, stale model retrained, `/model` view data |
 | `test_insights.py` | Metrics schema, confusion matrix shape and row sums, colour levels |
@@ -557,6 +620,11 @@ treatment, medication or dosing advice.
 - The FHIR export is illustrative: it is not validated against any FHIR profile or server, and carries
   no clinical codes.
 - Diary days are UTC and entries expire with everything else after 30 days.
+- The accessibility checks are structural and dependency-free; they are not axe-core and do not test a
+  screen reader or rendered focus behaviour. Playwright/axe was deliberately not added.
+- Logs record counts and codes only, which makes some debugging harder, by design.
+- The OpenAPI file is JSON, not YAML, and is checked against the API by tests but not by an external
+  OpenAPI validator.
 - The vignette results (100%, 0% under-triage) come from cases written alongside the rules: they
   protect against regressions but are not evidence of real-world safety.
 - Calibration and the reliability table describe the synthetic generator, not real patients.
@@ -614,9 +682,13 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
 - Fourth session (Tier 2 of that spec): `interpret.py` and the confirm page; the age group
   (`ContextRule.age_band`, the plausibility filter); `diary.py`, episodes in storage and the timeline;
   `fhir.py` with its structure check and export route.
+- Fifth session (Tier 3 of that spec): `tests/a11y.py` and its tests; `tests/test_properties.py`,
+  `scripts/load_test_api.py` and the fix for the under-triage hypothesis found (`base_urgency`,
+  `rule_level`); `events.py`, the model version and the richer `/healthz`; `scripts/build_docs.py`,
+  `docs/DATASHEET.md`, `docs/MODEL_CARD.md`, `healthtrack/openapi.json` and its contract tests.
 
 **What was run to verify it:**
-- The full suite before every commit (60 -> 521 tests passing); suite also run on Python 3.12 in
+- The full suite before every commit (60 -> 643 tests passing); suite also run on Python 3.12 in
   an isolated environment.
 - Each feature exercised in Chrome on the running app (including keyboard-only Yes/No answers),
   with the console checked for errors and CSP violations.
@@ -633,11 +705,16 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
   timeline, the FHIR link, and a fetch of the export that was checked for content type, resource
   types and the "unconfirmed" status.
 - Calibration numbers were first explored in a throwaway script, then reproduced by `make train`.
+- Tier 3: tab order and focus rings on the home page were checked by hand in Chrome; a mutation check
+  (breaking the rule level on purpose) confirmed the property tests fail; the load script was run
+  against the live dev server (30 allowed, 60 rate-limited, no errors); the emitted log lines were read
+  from the running server to confirm a "private note" in a request never appeared.
 
 **Things the assistant got wrong and corrected in the third and fourth sessions:** several of its own
 test assertions (a bin boundary, a threshold case that legitimately triggered another rule, several
-that could not fail because of a trailing `or True`, and a date that landed on "today") (a bin boundary, a threshold case that legitimately triggered another rule, and two
-assertions that could not fail), and the README's claim that Naive Bayes is overconfident here
+that could not fail because of a trailing `or True`, a mocked "never raises" test that did not test
+it, a positional hypothesis strategy that bound to a fixture, and a date that landed on "today"), and the
+README's claim that Naive Bayes is overconfident here
 (the data showed slightly under-confident; the wording now says so).
 
 **Problems found and fixed during the session:** the follow-up "No" button did nothing visible
