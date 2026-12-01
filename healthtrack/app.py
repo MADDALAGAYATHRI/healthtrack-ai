@@ -12,6 +12,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from healthtrack.ml.training import DEFAULT_MODEL_PATH, ensure_model
 from healthtrack.service import SymptomInputError, run_check
 from healthtrack.storage import ResultStore
+from healthtrack.symptoms import MAX_SYMPTOMS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,9 +60,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         return response
 
     # ---------- routes ----------
+    def render_form(raw: str = "", error: str | None = None) -> str:
+        return render_template(
+            "index.html", suggestions=model.symptoms, raw=raw, error=error,
+            symptom_count=len(model.symptoms), condition_count=len(model.conditions),
+            max_symptoms=MAX_SYMPTOMS,
+        )
+
     @app.get("/")
     def index():
-        return render_template("index.html", suggestions=model.symptoms, raw="", error=None)
+        return render_form()
 
     @app.post("/check")
     def check():
@@ -69,7 +77,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         try:
             result = run_check(raw, model)
         except SymptomInputError as error:
-            return render_template("index.html", suggestions=model.symptoms, raw=raw, error=str(error)), 400
+            return render_form(raw, str(error)), 400
         return render_template("results.html", result=result, symptoms_value=", ".join(result.known))
 
     @app.post("/save")

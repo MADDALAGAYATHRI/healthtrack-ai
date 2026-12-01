@@ -4,9 +4,14 @@
 <section class="intro"><h1>Saved results</h1></section>
 
 {% if results %}
-  <ul class="saved-list">
+  <div class="saved-tools">
+    <span class="saved-count" id="saved-count" aria-live="polite">{{ results|length }} saved</span>
+    <input type="search" class="chip-filter" id="saved-filter" placeholder="Filter by symptom or condition…"
+           aria-label="Filter saved results" aria-controls="saved-list" hidden>
+  </div>
+  <ul class="saved-list" id="saved-list">
     {% for r in results %}
-      <li>
+      <li class="saved-card">
         <div class="saved-head">
           <time datetime="{{ r.created_at }}">{{ r.created_at.replace("T", " ").replace("+00:00", " UTC") }}</time>
           <form method="post" action="{{ url_for('delete_saved', result_id=r.id) }}">

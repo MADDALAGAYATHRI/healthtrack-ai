@@ -31,6 +31,20 @@ def test_home_page_renders_form(client):
     assert 'name="csrf_token"' in html
 
 
+def test_home_page_shows_model_stats_and_symptom_limit(client):
+    html = client.get("/").get_data(as_text=True)
+    assert "<strong>50</strong> symptoms tracked" in html
+    assert "<strong>15</strong> conditions mapped" in html
+    assert 'data-max="15"' in html
+
+
+def test_results_page_marks_top_match_and_lists_entered_symptoms(client):
+    html = post(client, "/check", symptoms="fever, body aches, chills").get_data(as_text=True)
+    assert "Top match" in html
+    assert html.count('class="prediction-card tier-high"') >= 1
+    assert "<li>fever</li>" in html
+
+
 @pytest.mark.parametrize("raw", ["", "   ", ",,,"])
 def test_empty_symptoms_show_validation_error(client, raw):
     response = post(client, "/check", symptoms=raw)

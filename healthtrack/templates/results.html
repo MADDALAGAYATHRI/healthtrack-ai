@@ -11,28 +11,41 @@
 {% endif %}
 
 {% if result.ok %}
-  <ol class="predictions">
-    {% for p in result.predictions %}
-      <li>
-        <div class="prediction-head">
-          <span class="condition">{{ p.condition }}</span>
-          <span class="score">{{ "%.0f"|format(p.confidence * 100) }}%</span>
-        </div>
-        <meter min="0" max="1" value="{{ '%.3f'|format(p.confidence) }}"
-               aria-label="Confidence for {{ p.condition }}">{{ "%.0f"|format(p.confidence * 100) }}%</meter>
-      </li>
-    {% endfor %}
-  </ol>
-  <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
-
-  <div class="actions">
-    <form method="post" action="{{ url_for('save') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
-      <button type="submit" class="primary">Save result</button>
-    </form>
-    <a class="secondary" href="{{ url_for('index') }}">Check different symptoms</a>
+<div class="page-grid with-aside">
+  <div>
+    <ol class="predictions">
+      {% for p in result.predictions %}
+        {% set tier = "high" if p.confidence >= 0.6 else ("medium" if p.confidence >= 0.3 else "low") %}
+        <li class="prediction-card tier-{{ tier }}">
+          <div class="prediction-head">
+            <span class="condition">{% if loop.first %}<span class="rank-badge">Top match</span>{% endif %}{{ p.condition }}</span>
+            <span class="score">{{ "%.0f"|format(p.confidence * 100) }}%</span>
+          </div>
+          <meter min="0" max="1" value="{{ '%.3f'|format(p.confidence) }}"
+                 aria-label="Confidence for {{ p.condition }}">{{ "%.0f"|format(p.confidence * 100) }}%</meter>
+          <span class="tier-label">{{ {"high": "Strong match", "medium": "Possible match", "low": "Weak match"}[tier] }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+    <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
   </div>
+
+  <aside class="aside-card" aria-labelledby="entered-heading">
+    <h2 id="entered-heading">Your symptoms</h2>
+    <ul class="tag-list">
+      {% for s in result.known %}<li>{{ s }}</li>{% endfor %}
+    </ul>
+    <div class="actions stacked">
+      <form method="post" action="{{ url_for('save') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
+        <button type="submit" class="primary">Save result</button>
+      </form>
+      <button type="button" class="secondary-button" data-print hidden>Print or save as PDF</button>
+      <a class="secondary" href="{{ url_for('index') }}">Check different symptoms</a>
+    </div>
+  </aside>
+</div>
 {% else %}
   <div class="empty" role="status">
     <p>{{ result.message }}</p>

@@ -1,29 +1,65 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="intro">
-  <h1>What are you feeling?</h1>
-  <p>List your symptoms and we'll suggest conditions worth mentioning to a healthcare provider.</p>
+<section class="hero">
+  <div class="hero-inner intro">
+    <h1>What are you feeling?</h1>
+    <p>List your symptoms and we'll suggest conditions worth mentioning to a healthcare provider.</p>
+    <div class="stat-row" aria-hidden="true">
+      <span class="stat-badge"><strong>{{ symptom_count }}</strong> symptoms tracked</span>
+      <span class="stat-badge"><strong>{{ condition_count }}</strong> conditions mapped</span>
+    </div>
+  </div>
 </section>
 
-<form method="post" action="{{ url_for('check') }}" class="symptom-form" novalidate>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="page-grid with-aside">
+  <form method="post" action="{{ url_for('check') }}" class="symptom-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-  <label for="symptoms">Your symptoms</label>
-  <p class="hint" id="symptoms-hint">Separate them with commas, for example: fever, cough, body aches.</p>
-  {% if error %}<p class="field-error" id="symptoms-error" role="alert">{{ error }}</p>{% endif %}
-  <textarea id="symptoms" name="symptoms" rows="3" maxlength="500" required
-            aria-describedby="symptoms-hint{% if error %} symptoms-error{% endif %}"
-            {% if error %}aria-invalid="true"{% endif %}>{{ raw }}</textarea>
+    <div class="field-card">
+      <label for="symptoms">Your symptoms</label>
+      <p class="hint" id="symptoms-hint">Separate them with commas, for example: fever, cough, body aches.</p>
+      {% if error %}<p class="field-error" id="symptoms-error" role="alert">{{ error }}</p>{% endif %}
+      <textarea id="symptoms" name="symptoms" rows="3" maxlength="500" required
+                aria-describedby="symptoms-hint{% if error %} symptoms-error{% endif %}"
+                {% if error %}aria-invalid="true"{% endif %}>{{ raw }}</textarea>
+      <div class="field-meta">
+        <span class="counter" id="symptom-counter" aria-live="polite" data-max="{{ max_symptoms }}"></span>
+        <button type="button" class="link-button" id="clear-symptoms" hidden>Clear all</button>
+      </div>
 
-  <fieldset class="chips" id="chips">
-    <legend>Or tap the ones that apply</legend>
-    <div class="chip-list">
-      {% for symptom in suggestions %}
-        <button type="button" class="chip" data-symptom="{{ symptom }}" aria-pressed="false" hidden>{{ symptom }}</button>
-      {% endfor %}
+      <fieldset class="chips" id="chips">
+        <div class="chips-head">
+          <legend>Or pick from the list</legend>
+          <input type="search" class="chip-filter" id="chip-filter" placeholder="Filter symptoms…"
+                 aria-label="Filter the symptom list" aria-controls="chip-list" hidden>
+        </div>
+        <div class="chip-panel">
+          <div class="chip-list" id="chip-list">
+            {% for symptom in suggestions %}
+              <button type="button" class="chip" data-symptom="{{ symptom }}" aria-pressed="false" hidden>{{ symptom }}</button>
+            {% endfor %}
+          </div>
+          <p class="chip-empty" id="chip-empty" hidden>No symptoms match that filter.</p>
+        </div>
+      </fieldset>
     </div>
-  </fieldset>
 
-  <button type="submit" class="primary">Check symptoms</button>
-</form>
+    <button type="submit" class="primary">Check symptoms</button>
+  </form>
+
+  <aside class="aside-card" aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol class="steps">
+      <li>Enter or pick your symptoms. Everyday words like “tummy ache” are understood.</li>
+      <li>A Naive Bayes model trained on demo data ranks matching conditions.</li>
+      <li>Save the result to review it later or share it with a provider.</li>
+    </ol>
+    <div class="examples" id="examples" hidden>
+      <h2>Try an example</h2>
+      <button type="button" class="example" data-example="fever, body aches, chills">Fever, body aches, chills</button>
+      <button type="button" class="example" data-example="sneezing, itchy eyes, runny nose">Sneezing, itchy eyes, runny nose</button>
+      <button type="button" class="example" data-example="tummy ache, throwing up, loose stools">Tummy ache, throwing up, loose stools</button>
+    </div>
+  </aside>
+</div>
 {% endblock %}

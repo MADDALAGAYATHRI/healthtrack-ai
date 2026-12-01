@@ -1,33 +1,97 @@
-// Progressive enhancement: tap-to-add symptom chips that stay in sync with the textarea.
-// The form works fine without this file.
+// Progressive enhancement only: every page works without this file.
 (function () {
+  function reveal(el) { if (el) el.hidden = false; }
+
+  // ---------- symptom form: chips, filter, counter, examples ----------
   var field = document.getElementById("symptoms");
-  var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
-  if (!field || !chips.length) return;
+  if (field) {
+    var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
+    var filter = document.getElementById("chip-filter");
+    var empty = document.getElementById("chip-empty");
+    var counter = document.getElementById("symptom-counter");
+    var clear = document.getElementById("clear-symptoms");
+    var max = counter ? Number(counter.dataset.max) : 0;
 
-  function terms() {
-    return field.value.split(/[,;\n]+/).map(function (t) { return t.trim().toLowerCase(); }).filter(Boolean);
-  }
+    var terms = function () {
+      return field.value.split(/[,;\n]+/).map(function (t) { return t.trim().toLowerCase(); }).filter(Boolean);
+    };
 
-  function sync() {
-    var current = terms();
-    chips.forEach(function (chip) {
-      chip.setAttribute("aria-pressed", String(current.indexOf(chip.dataset.symptom) !== -1));
-    });
-  }
-
-  chips.forEach(function (chip) {
-    chip.hidden = false; // chips are hidden by default so no-JS users do not see dead buttons
-    chip.addEventListener("click", function () {
-      var symptom = chip.dataset.symptom;
+    var sync = function () {
       var current = terms();
-      var index = current.indexOf(symptom);
-      if (index === -1) current.push(symptom); else current.splice(index, 1);
-      field.value = current.join(", ");
-      sync();
+      chips.forEach(function (chip) {
+        chip.setAttribute("aria-pressed", String(current.indexOf(chip.dataset.symptom) !== -1));
+      });
+      if (counter) {
+        counter.textContent = current.length + " of " + max + " symptoms";
+        counter.classList.toggle("over", current.length > max);
+      }
+      if (clear) clear.hidden = current.length === 0;
+    };
+
+    chips.forEach(function (chip) {
+      reveal(chip);
+      chip.addEventListener("click", function () {
+        var current = terms();
+        var index = current.indexOf(chip.dataset.symptom);
+        if (index === -1) current.push(chip.dataset.symptom); else current.splice(index, 1);
+        field.value = current.join(", ");
+        sync();
+      });
     });
+
+    if (filter) {
+      reveal(filter);
+      filter.addEventListener("input", function () {
+        var q = filter.value.trim().toLowerCase();
+        var shown = 0;
+        chips.forEach(function (chip) {
+          chip.hidden = q !== "" && chip.dataset.symptom.indexOf(q) === -1;
+          if (!chip.hidden) shown++;
+        });
+        if (empty) empty.hidden = shown !== 0;
+      });
+    }
+
+    if (clear) {
+      clear.addEventListener("click", function () { field.value = ""; sync(); field.focus(); });
+    }
+
+    var examples = document.getElementById("examples");
+    if (examples) {
+      reveal(examples);
+      examples.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-example]");
+        if (!button) return;
+        field.value = button.dataset.example;
+        sync();
+        field.focus();
+      });
+    }
+
+    field.addEventListener("input", sync);
+    sync();
+  }
+
+  // ---------- results: print ----------
+  Array.prototype.forEach.call(document.querySelectorAll("[data-print]"), function (button) {
+    reveal(button);
+    button.addEventListener("click", function () { window.print(); });
   });
 
-  field.addEventListener("input", sync);
-  sync();
+  // ---------- saved list: text filter ----------
+  var savedFilter = document.getElementById("saved-filter");
+  if (savedFilter) {
+    var cards = Array.prototype.slice.call(document.querySelectorAll(".saved-card"));
+    var count = document.getElementById("saved-count");
+    reveal(savedFilter);
+    savedFilter.addEventListener("input", function () {
+      var q = savedFilter.value.trim().toLowerCase();
+      var shown = 0;
+      cards.forEach(function (card) {
+        card.hidden = q !== "" && card.textContent.toLowerCase().indexOf(q) === -1;
+        if (!card.hidden) shown++;
+      });
+      if (count) count.textContent = shown + " of " + cards.length + " saved";
+    });
+  }
 })();
