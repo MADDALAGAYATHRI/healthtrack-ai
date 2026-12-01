@@ -97,6 +97,19 @@ def effective_severity(selected: str | None, symptoms: Iterable[str]) -> tuple[s
     return ("severe", severe) if severe else (selected, [])
 
 
+def base_urgency(selected_severity: str | None, symptoms: Iterable[str], urgent: bool = False) -> str:
+    """How soon, from severity (selected or forced by a severe symptom) and any red flag alone.
+
+    Does not depend on the model, so it still applies when no condition can be suggested.
+    """
+    if urgent:
+        return "emergency"
+    severity, _ = effective_severity(selected_severity, symptoms)
+    # Only an explicit "mild" earns self-care. Not saying how bad it is must not read as mild
+    # (found by the vignette evaluation). Illustrative, not clinical.
+    return {"severe": "soon", "moderate": "routine", "mild": "watch"}.get(severity or "", "routine")
+
+
 def _with_article(title: str) -> str:
     # "an ENT specialist", "an Allergist", but "a Urologist" (starts with a "you" sound).
     return f"{'an' if title[0] in 'AEIO' else 'a'} {title}"
@@ -125,12 +138,7 @@ def recommend(
     """Who to see for `condition`, and how soon, given severity and any red-flag alert."""
     specialist = CONDITION_SPECIALISTS.get(condition, GP)
     severity, severity_from = effective_severity(selected_severity, symptoms)
-    if urgent:
-        urgency = "emergency"
-    else:
-        # Only an explicit "mild" earns self-care. Not saying how bad it is must not read as mild
-        # (found by the vignette evaluation). Illustrative, not clinical.
-        urgency = {"severe": "soon", "moderate": "routine", "mild": "watch"}.get(severity or "", "routine")
+    urgency = base_urgency(selected_severity, symptoms, urgent)
 
     also: list[tuple[str, Specialist]] = []
     for symptom in symptoms:

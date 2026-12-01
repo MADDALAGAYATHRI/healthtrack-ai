@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from healthtrack.context import AGE_IMPLAUSIBLE, CaseContext
 from healthtrack.followup import FollowUp, suggest_followups
 from healthtrack.ml.model import NoPredictionError, Prediction, PredictionError, SymptomModel
-from healthtrack.referrals import URGENCY_ORDER, Referral, parse_severity, raise_urgency, recommend
+from healthtrack.referrals import URGENCY_ORDER, Referral, base_urgency, parse_severity, raise_urgency, recommend
 from healthtrack.safety import Escalation, RedFlagRule, check_context_rules, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
 
@@ -41,8 +41,9 @@ class CheckResult:
     def urgency(self) -> str:
         """Overall care level. A red flag wins even with no prediction; when nothing could be
         assessed we advise seeing a doctor rather than implying all is well."""
-        base = "emergency" if self.alerts else (self.referral.urgency if self.referral else "routine")
-        return max([base, *(e.level for e in self.escalations)], key=URGENCY_ORDER.index)
+        level = rule_level(self.known, self.severity, self.context)
+        # When nothing could be suggested the case was not assessed, so it is never self-care.
+        return level if self.ok else max(["routine", level], key=URGENCY_ORDER.index)
 
     @property
     def urgent_messages(self) -> list[str]:
@@ -52,6 +53,15 @@ class CheckResult:
             for e in self.escalations if e.level == "emergency"
         ]
         return [alert.message for alert in self.alerts] + extra
+
+
+def rule_level(symptoms: list[str], severity: str | None, context: CaseContext) -> str:
+    """The care level the RULES alone imply: red flags, severity (selected or forced by a severe
+    symptom) and the duration/onset/score/age rules. It needs no model and can only rise as symptoms
+    or details are added, because every rule is a "these are all present" test and the level is a max."""
+    alerts = check_red_flags(symptoms)
+    levels = [base_urgency(severity, symptoms, bool(alerts)), *(e.level for e in check_context_rules(symptoms, context))]
+    return max(levels, key=URGENCY_ORDER.index)
 
 
 def top_reasons(model: SymptomModel, symptoms: list[str], condition: str) -> list[str]:
@@ -94,7 +104,8 @@ def run_check(
             )
     except PredictionError as error:
         result.message = str(error)
-        result.raised_by = _raised_by(result, "emergency" if result.alerts else "routine")
+        base = base_urgency(result.severity, parsed.known, bool(result.alerts))
+        result.raised_by = _raised_by(result, max(["routine", base], key=URGENCY_ORDER.index))
         return result
     result.reasons = {p.condition: top_reasons(model, parsed.known, p.condition) for p in result.predictions}
     result.followups = suggest_followups(model, result.predictions, parsed.known, result.ruled_out)

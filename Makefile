@@ -1,7 +1,7 @@
 PYTHON ?= .venv/bin/python
 PORT ?= 5050
 
-.PHONY: help install data train run test docker-build docker-run
+.PHONY: help install install-dev data train run test load docker-build docker-run
 
 help:  ## List the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -9,6 +9,12 @@ help:  ## List the available targets
 install:  ## Create .venv and install requirements
 	python3 -m venv .venv
 	$(PYTHON) -m pip install -r requirements.txt
+
+install-dev:  ## Also install the development-only test tools (hypothesis)
+	$(PYTHON) -m pip install -r requirements-dev.txt
+
+load:  ## Short load test against a running server (PORT=5050)
+	$(PYTHON) scripts/load_test_api.py --url http://127.0.0.1:$(PORT)
 
 data:  ## Regenerate the synthetic dataset (data/symptom_data.csv)
 	$(PYTHON) scripts/generate_dataset.py
