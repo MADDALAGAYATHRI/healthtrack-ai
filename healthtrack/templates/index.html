@@ -27,6 +27,17 @@
         <button type="button" class="link-button" id="clear-symptoms" hidden>Clear all</button>
       </div>
 
+      <fieldset class="severity">
+        <legend>How bad does it feel?</legend>
+        <p class="hint" id="severity-hint">Used to suggest which doctor to see and how soon.</p>
+        <div class="severity-options" aria-describedby="severity-hint">
+          <label><input type="radio" name="severity" value="" {% if not severity or severity not in severity_levels %}checked{% endif %}><span>Not sure</span></label>
+          {% for level in severity_levels %}
+            <label><input type="radio" name="severity" value="{{ level }}" {% if severity == level %}checked{% endif %}><span>{{ level|capitalize }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
       <fieldset class="chips" id="chips">
         <div class="chips-head">
           <legend>Or pick from the list</legend>

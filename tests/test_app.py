@@ -358,3 +358,37 @@ def test_ai_summary_is_escaped(trained, tmp_path):
 def test_summary_route_requires_csrf(trained, tmp_path):
     c = ai_client(trained, tmp_path, FakeExplainer("x"))
     assert c.post("/summary", data={"symptoms": "fever"}).status_code == 400
+
+
+# ---------- who to see ----------
+def test_home_form_offers_severity_choices(client):
+    html = client.get("/").get_data(as_text=True)
+    assert "How bad does it feel?" in html
+    for level in ("mild", "moderate", "severe"):
+        assert f'name="severity" value="{level}"' in html
+
+
+def test_results_recommend_a_specialist_based_on_severity(client):
+    html = post(client, "/check", symptoms="headache, nausea, sensitivity to light", severity="severe").get_data(as_text=True)
+    assert "Who to see" in html
+    assert "See a Neurologist soon" in html
+    assert "Specialist: Neurologist" in html
+
+
+def test_severity_is_carried_into_follow_up_answers(client):
+    html = post(client, "/check", symptoms="fever, cough", severity="moderate").get_data(as_text=True)
+    assert 'name="severity" value="moderate"' in html
+    after = post(client, "/check", symptoms="fever, cough", severity="moderate", answer_no="chills").get_data(as_text=True)
+    assert "Severity: <strong>moderate</strong>" in after
+
+
+def test_severe_symptom_raises_severity_and_is_explained(client):
+    html = post(client, "/check", symptoms="high fever, severe headache, pain behind eyes").get_data(as_text=True)
+    assert "because you entered high fever, severe headache" in html
+
+
+def test_invalid_severity_is_rejected_and_input_kept(client):
+    response = post(client, "/check", symptoms="headache", severity="extreme")
+    assert response.status_code == 400
+    html = response.get_data(as_text=True)
+    assert "Choose how bad it feels" in html and ">headache</textarea>" in html

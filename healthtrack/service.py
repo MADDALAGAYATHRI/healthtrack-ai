@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from healthtrack.followup import FollowUp, suggest_followups
 from healthtrack.ml.model import Prediction, PredictionError, SymptomModel
+from healthtrack.referrals import Referral, parse_severity, recommend
 from healthtrack.safety import RedFlagRule, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
 
@@ -23,6 +24,8 @@ class CheckResult:
     followups: list[FollowUp] = field(default_factory=list)  # symptoms worth asking about next
     ruled_out: list[str] = field(default_factory=list)  # symptoms the user answered "no" to
     alerts: list[RedFlagRule] = field(default_factory=list)  # urgent combinations, independent of the model
+    severity: str | None = None  # what the user selected (None = not sure)
+    referral: Referral | None = None  # who to see for the top condition, and how soon
     message: str | None = None  # set when no prediction could be made
 
     @property
@@ -35,7 +38,9 @@ def top_reasons(model: SymptomModel, symptoms: list[str], condition: str) -> lis
     return [symptom for symptom, weight in model.explain(symptoms, condition) if weight > 0][:MAX_REASONS]
 
 
-def run_check(raw: str | None, model: SymptomModel, ruled_out: list[str] | None = None) -> CheckResult:
+def run_check(
+    raw: str | None, model: SymptomModel, ruled_out: list[str] | None = None, severity: str | None = None
+) -> CheckResult:
     """Validate input and predict.
 
     Raises SymptomInputError for invalid input. Model-side failures (nothing
@@ -45,7 +50,7 @@ def run_check(raw: str | None, model: SymptomModel, ruled_out: list[str] | None 
     lower conditions where that symptom is common. Unmentioned symptoms stay neutral.
     """
     parsed = parse_symptoms(raw, model.vocabulary)
-    result = CheckResult(known=parsed.known, unknown=parsed.unknown)
+    result = CheckResult(known=parsed.known, unknown=parsed.unknown, severity=parse_severity(severity))
     result.ruled_out = [s for s in (ruled_out or []) if s not in parsed.known]
     result.alerts = check_red_flags(parsed.known)  # before the model, so it applies even if prediction fails
     try:
@@ -55,4 +60,5 @@ def run_check(raw: str | None, model: SymptomModel, ruled_out: list[str] | None 
         return result
     result.reasons = {p.condition: top_reasons(model, parsed.known, p.condition) for p in result.predictions}
     result.followups = suggest_followups(model, result.predictions, parsed.known, result.ruled_out)
+    result.referral = recommend(result.predictions[0].condition, parsed.known, result.severity, bool(result.alerts))
     return result

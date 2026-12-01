@@ -13,6 +13,7 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 from healthtrack.api import create_api_blueprint
 from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.ratelimit import RateLimiter
+from healthtrack.referrals import CONDITION_SPECIALISTS, SEVERITY_LEVELS
 from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
 from healthtrack.insights import build_insights, load_metrics
 from healthtrack.llm_explainer import create_explainer
@@ -78,9 +79,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         return response
 
     # ---------- routes ----------
-    def render_form(raw: str = "", error: str | None = None) -> str:
+    def render_form(raw: str = "", error: str | None = None, severity: str | None = None) -> str:
         return render_template(
-            "index.html", suggestions=model.symptoms, raw=raw, error=error,
+            "index.html", suggestions=model.symptoms, raw=raw, error=error, severity=severity,
+            severity_levels=SEVERITY_LEVELS,
             symptom_count=len(model.symptoms), condition_count=len(model.conditions),
             max_symptoms=MAX_SYMPTOMS,
         )
@@ -93,16 +95,17 @@ def create_app(test_config: dict | None = None) -> Flask:
         return render_template(
             "results.html", result=result,
             symptoms_value=", ".join(result.known), ruled_out_value=", ".join(result.ruled_out),
-            urgent_advice=URGENT_ADVICE, ai_enabled=explainer is not None, **extra,
+            urgent_advice=URGENT_ADVICE, ai_enabled=explainer is not None,
+            specialists=CONDITION_SPECIALISTS, **extra,
         )
 
     @app.post("/check")
     def check():
         raw, ruled_out = apply_answer(request.form, model.vocabulary)
         try:
-            result = run_check(raw, model, ruled_out)
+            result = run_check(raw, model, ruled_out, request.form.get("severity"))
         except SymptomInputError as error:
-            return render_form(raw, str(error)), 400
+            return render_form(raw, str(error), request.form.get("severity")), 400
         return render_results(result, effect=describe_answer(request.form, model, result.predictions))
 
     @app.post("/summary")
@@ -112,9 +115,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             abort(404)
         raw, ruled_out = apply_answer(request.form, model.vocabulary)
         try:
-            result = run_check(raw, model, ruled_out)
+            result = run_check(raw, model, ruled_out, request.form.get("severity"))
         except SymptomInputError as error:
-            return render_form(raw, str(error)), 400
+            return render_form(raw, str(error), request.form.get("severity")), 400
         text = explainer.summarize(result)
         return render_results(result, ai_summary=text, ai_failed=text is None)
 

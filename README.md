@@ -84,23 +84,29 @@ All optional, read from the environment:
    You can filter the symptom list, or start from one of the examples in the sidebar.
 2. Choose **Check symptoms** to see ranked conditions with confidence bars. Each condition
    says which of your symptoms drove it ("Mostly because of: chills, body aches").
-3. If the top matches are close, **Help narrow it down** asks up to three yes/no questions.
-   *Yes* adds the symptom and re-checks; *No* rules it out and asks something else.
-   Try `fever, cough` (Influenza 44% vs COVID-19 42%), then answer *Yes* to chills.
-4. If you enter an urgent combination (for example `chest pain, shortness of breath`), a red
+3. If the top matches are close, **Help narrow it down** asks up to three yes/no questions and
+   says why each is asked. *Yes* adds the symptom; *No* records that you don't have it. Both
+   re-check the result and the page says what changed. Try `fever, cough` (Influenza 44% vs
+   COVID-19 42%): *Yes* to chills gives Influenza 94%; *No* to chills makes COVID-19 the top match (62%).
+4. Say **how bad it feels** (mild, moderate, severe, or not sure). The **Who to see** card names
+   the kind of doctor for the top condition and how soon (for example a throat infection points to
+   an ENT specialist, a migraine to a neurologist), and mentions other specialists for organ-specific
+   symptoms such as blurred vision. A severe symptom such as high fever or chest pain makes the
+   case severe whatever you selected.
+5. If you enter an urgent combination (for example `chest pain, shortness of breath`), a red
    **Get urgent medical help** banner appears above the results, whatever the model predicts.
-5. Choose **Save result** to keep a copy, or **Print or save as PDF**. **Saved results** lists
+6. Choose **Save result** to keep a copy, or **Print or save as PDF**. **Saved results** lists
    them, filters them by symptom or condition (works with or without JavaScript), opens a
    detail page with the full ranking, deletes them, and exports everything as **CSV** or **JSON**.
-6. **How the model works** (`/model`) shows the model comparison, per-condition precision,
+7. **How the model works** (`/model`) shows the model comparison, per-condition precision,
    recall and F1, a colour-coded confusion matrix and the model's intended use and limitations.
-7. With `ANTHROPIC_API_KEY` set, the results page offers **Get an AI-generated summary**: a
+8. With `ANTHROPIC_API_KEY` set, the results page offers **Get an AI-generated summary**: a
    2-3 sentence plain-language explanation of the result, clearly labelled as AI-generated.
 
 ### JSON API
 
-`POST /api/predict` takes a list or a comma-separated string and returns the same analysis as
-the web page:
+`POST /api/predict` takes a list or a comma-separated string (and an optional `"severity"`:
+`mild`, `moderate` or `severe`) and returns the same analysis as the web page:
 
 ```bash
 curl -s -H 'Content-Type: application/json' \
@@ -115,6 +121,8 @@ curl -s -H 'Content-Type: application/json' \
     {"condition": "COVID-19", "confidence": 0.4211, "reasons": ["fever", "cough"]}
   ],
   "follow_up_questions": ["chills", "loss of smell", "loss of taste"],
+  "referral": {"condition": "Influenza", "specialist": "General practitioner (GP)", "urgency": "watch",
+               "severity": null, "advice": "Rest and keep an eye on it. See a GP if it lasts more than a few days or gets worse."},
   "alerts": [],
   "disclaimer": "Demo trained on synthetic data. Not medical advice or a diagnosis."
 }
@@ -123,7 +131,7 @@ curl -s -H 'Content-Type: application/json' \
 | Status | When |
 |---|---|
 | 200 | Prediction made (red-flag `alerts` and `urgent_advice` included when triggered) |
-| 400 | Invalid JSON, missing or wrongly typed `symptoms`, or symptoms that fail validation |
+| 400 | Invalid JSON, missing or wrongly typed `symptoms`, an unknown `severity`, or symptoms that fail validation |
 | 413 | Body over 16 KB |
 | 415 | Body is not `application/json` |
 | 422 | Valid input but no prediction (nothing recognised, or too uncertain); body still carries `symptoms` and `alerts` |
@@ -141,6 +149,7 @@ curl -s -H 'Content-Type: application/json' \
 | Extra: why each condition was suggested | - | `SymptomModel.explain` in `ml/model.py` |
 | Extra: adaptive follow-up questions | - | `healthtrack/followup.py` |
 | Extra: red-flag urgent-care rules beside the model | - | `healthtrack/safety.py` |
+| Extra: severity and "which doctor to see" recommendation | - | `healthtrack/referrals.py` |
 | Extra: model insights page and model card | - | `ml/evaluation.py`, `insights.py`, `templates/model.html` |
 | Extra: saved-result detail, filter, CSV/JSON export | - | `saved_results.py`, `templates/saved_detail.html` |
 | Extra: JSON API with per-IP rate limiting | - | `api.py`, `ratelimit.py` |
@@ -155,6 +164,7 @@ healthtrack/
   service.py        Glue: parse -> red flags -> predict -> explain -> follow-ups
   symptoms.py       Parsing, normalisation, synonyms, validation (no ML imports)
   safety.py         Red-flag rules as data, checked independently of the model
+  referrals.py      Severity, which specialist to see and how soon (data tables + one function)
   followup.py       Picks distinguishing yes/no questions; folds answers into the form
   insights.py       Shapes models/metrics.json for the /model page (colour levels, sorting)
   saved_results.py  Filter saved results; JSON/CSV export with formula-injection guard
@@ -169,7 +179,7 @@ healthtrack/
 scripts/generate_dataset.py   Seeded synthetic dataset generator
 data/symptom_data.csv         Generated dataset (3,000 rows, 50 symptoms, 15 conditions)
 models/metrics.json           Evaluation report from the last training run
-tests/                        202 tests
+tests/                        243 tests
 docs/DEMO_SCRIPT.md           Talk track for the demo video
 Dockerfile, Makefile, .github/workflows/tests.yml
 ```
@@ -186,6 +196,7 @@ followup.apply_answer   fold a Yes/No answer       |
 service.run_check  <-------------------------------'
    |-- symptoms.parse_symptoms     validate, normalise, split known / unknown
    |-- safety.check_red_flags      urgent rules (runs first, never depends on the model)
+   |-- referrals.recommend         which specialist, how soon (top condition + severity + alerts)
    |-- SymptomModel.predict        ranked conditions, or a graceful "no prediction"
    |-- SymptomModel.explain        top supporting symptoms per condition
    '-- followup.suggest_followups  questions that separate the top 3
@@ -266,9 +277,14 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
   of every candidate; the spread is one line, easy to verify, and with Naive Bayes picks the same
   kind of symptom (strongly tied to some leaders, not others). With one candidate left, no
   questions are asked. The ruled-out list lives in a hidden form field (validated against the
-  vocabulary), so the server stays stateless. *No* does not change the scores, because
-  MultinomialNB treats an unmentioned symptom as "not reported" rather than "absent";
-  it only stops us asking again.
+  vocabulary), so the server stays stateless. **A "No" is evidence, an unmentioned symptom is not.**
+  MultinomialNB ignores symptoms you did not mention, so on its own a "No" would change nothing
+  (that was a bug: the buttons looked broken). An explicit "No" now multiplies each condition by
+  1 - P(symptom present | condition), using the fitted training counts with add-one smoothing,
+  then renormalises: a Bayes update, like adding the symptom but in the other direction. Unmentioned
+  symptoms stay neutral. Example: *No* to chills drops Influenza from 44% to 18% because 73% of its
+  patients have chills. Trade-off: the update assumes the user's "No" is reliable, and a
+  wrongly denied symptom can sink the right condition.
 - **A rule layer beside the model, not inside it.** The model only measures similarity to demo
   profiles: it has no idea of urgency, it can be confidently wrong, and it has no class for
   emergencies such as a heart attack (`chest pain, shortness of breath` ranks Hypertension
@@ -277,6 +293,15 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
   prediction fails. Rules are plain data, a test checks every rule symptom exists in the model
   vocabulary (so a typo cannot silently disable a rule), and the rules are illustrative, not a
   validated triage protocol.
+- **Specialist recommendations as data, not model output.** Which doctor to see is a lookup from
+  the top condition (plus organ-specific symptoms such as blurred vision), and how soon depends on
+  severity: red-flag alert means urgent care first, severe means soon, moderate means a GP visit in
+  a few days, mild or unknown means watch and wait. Like the safety rules it is auditable, tested
+  against the model's vocabulary (a test fails if a condition has no specialist) and does not depend
+  on the ML model's confidence. A few symptoms (high fever, chest pain, shortness of breath, severe
+  headache) force "severe" whatever the user selected, because people under-report. The mapping and
+  wording are illustrative, not a clinical referral pathway; the top condition may be wrong, which
+  is why the GP is always the fallback in the advice.
 - **Per-condition metrics and a model card.** Overall accuracy hides which conditions fail.
   The detailed metrics use the model fitted on the training split only (the final refit on all
   data has seen the test rows). The weakest condition is Hypertension (F1 0.48 with partial
@@ -351,13 +376,14 @@ recall, F1 and a confusion matrix on the held-out split in both scenarios (macro
 
 ## Testing
 
-`python -m pytest` runs 202 tests:
+`python -m pytest` runs 243 tests:
 
 | File | Covers |
 |---|---|
 | `test_symptoms.py` | Input parsing, synonyms, validation limits, injection-style input |
 | `test_model.py` | Dataset loading errors, training report, expected predictions, thresholds, persistence, explanation ordering and filtering |
-| `test_followup.py` | Suggestions exclude entered and ruled-out symptoms, answers, a known example where *Yes* raises the top confidence |
+| `test_followup.py` | Suggestions and their reasons, *Yes* raises and *No* lowers confidence, unmentioned symptoms stay neutral, form handling, describing what an answer changed |
+| `test_referrals.py` | Every condition has a specialist, severity parsing and overrides, urgency per severity, red-flag wording, also-relevant specialists, grammar |
 | `test_safety.py` | Every red-flag rule, partial combinations, benign input, vocabulary coverage, alert surviving a failed prediction |
 | `test_insights.py` | Metrics schema, confusion matrix shape and row sums, colour levels |
 | `test_saved_results.py`, `test_storage.py` | Filtering, JSON/CSV export, formula-injection guard, SQLite store (SQL-injection text stored as plain data) |
@@ -406,7 +432,9 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
 **Generated by the assistant (one commit per feature, tests in the same commit):**
 - UI redesign: wider layout, green hero, filterable symptom grid, counter, examples, print button.
 - `SymptomModel.explain` (log-likelihood-ratio explanations) and the "Mostly because of" line.
-- `followup.py` (distinguishing yes/no questions, stateless ruled-out list).
+- `followup.py` (distinguishing yes/no questions, stateless ruled-out list), later fixed so a "No"
+  answer updates the scores (it originally changed nothing).
+- `referrals.py` (severity selector, "Who to see" card, specialist per condition).
 - `safety.py` (red-flag rules as data) and the urgent-care banner.
 - `ml/evaluation.py`, `insights.py`, `/model` page with confusion matrix and model card.
 - `saved_results.py`, saved detail page, CSV/JSON export with formula-injection guard, `?q=` filter.
@@ -416,7 +444,7 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
 - README updates and `docs/DEMO_SCRIPT.md`.
 
 **What was run to verify it:**
-- The full suite before every commit (60 -> 202 tests passing); suite also run on Python 3.12 in
+- The full suite before every commit (60 -> 243 tests passing); suite also run on Python 3.12 in
   an isolated environment.
 - Each feature exercised in Chrome on the running app (including keyboard-only Yes/No answers),
   with the console checked for errors and CSP violations.
@@ -426,6 +454,8 @@ for UI checks. Each feature was built from a written spec, then reviewed before 
 - The AI summary's error path exercised against the real API with an invalid key (401 handled).
 - Claims in this README were checked against the data, e.g. the Hypertension confusion counts.
 
-**Problems found and fixed during the session:** a sticky submit button that covered the symptom
+**Problems found and fixed during the session:** the follow-up "No" button did nothing visible
+(MultinomialNB ignores unmentioned symptoms; fixed with an explicit-absence update and a "what
+changed" line), a sticky submit button that covered the symptom
 counter, a filter button that wrapped under its input, two test assertions that were too broad
 or too weak, and title-cased symptom tags ("Loss Of Smell").

@@ -37,6 +37,14 @@ def symptoms_from_body(body: object) -> str:
     raise SymptomInputError('"symptoms" must be a string or a list of strings.')
 
 
+def severity_from_body(body: object) -> str | None:
+    """Optional "severity": "mild" | "moderate" | "severe" (validated by run_check)."""
+    severity = body.get("severity") if isinstance(body, dict) else None
+    if severity is not None and not isinstance(severity, str):
+        raise SymptomInputError('"severity" must be a string.')
+    return severity
+
+
 def result_to_json(result: CheckResult) -> dict:
     payload = {
         "symptoms": {"recognised": result.known, "unrecognised": result.unknown},
@@ -51,6 +59,15 @@ def result_to_json(result: CheckResult) -> dict:
             for p in result.predictions
         ]
         payload["follow_up_questions"] = [f.symptom for f in result.followups]
+    if result.referral:
+        ref = result.referral
+        payload["referral"] = {
+            "condition": ref.condition,
+            "specialist": ref.specialist.title,
+            "urgency": ref.urgency,
+            "severity": ref.severity,
+            "advice": ref.advice,
+        }
     return payload
 
 
@@ -71,7 +88,8 @@ def create_api_blueprint(model: SymptomModel, limiter: RateLimiter) -> Blueprint
         if not request.is_json:
             return error(415, "unsupported_media_type", "Send the request body as application/json.")
         try:
-            result = run_check(symptoms_from_body(request.get_json(silent=True)), model)
+            body = request.get_json(silent=True)
+            result = run_check(symptoms_from_body(body), model, severity=severity_from_body(body))
         except SymptomInputError as exc:
             return error(400, "invalid_input", str(exc))
         if not result.ok:

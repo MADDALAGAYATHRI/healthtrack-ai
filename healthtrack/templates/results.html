@@ -44,6 +44,8 @@
           <span class="tier-label">{{ {"high": "Strong match", "medium": "Possible match", "low": "Weak match"}[tier] }}</span>
           {% set why = result.reasons.get(p.condition) %}
           {% if why %}<p class="reasons">Mostly because of: <strong>{{ why|join(", ") }}</strong></p>{% endif %}
+          {% set doc = specialists.get(p.condition) %}
+          {% if doc %}<p class="specialist-tag">Specialist: {{ doc.title }}</p>{% endif %}
         </li>
       {% endfor %}
     </ol>
@@ -60,6 +62,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
           <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
+          <input type="hidden" name="severity" value="{{ result.severity or '' }}">
           <p class="hint">Sends only your symptom list and these results to Anthropic to write a short plain-language summary.</p>
           <button type="submit" class="secondary-button">Get an AI-generated summary</button>
         </form>
@@ -76,6 +79,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symptoms" value="{{ symptoms_value }}">
           <input type="hidden" name="ruled_out" value="{{ ruled_out_value }}">
+          <input type="hidden" name="severity" value="{{ result.severity or '' }}">
           <span class="followup-question">Do you also have <strong>{{ q.symptom }}</strong>?
             <span class="followup-why">Common in {{ q.more_common_in }} ({{ "%.0f"|format(q.more_rate * 100) }}% of cases), less so in {{ q.less_common_in }} ({{ "under 1" if q.less_rate < 0.01 else "%.0f"|format(q.less_rate * 100) }}%).</span>
           </span>
@@ -95,7 +99,26 @@
     <p class="caveat">Scores show how closely your symptoms match each condition in our demo data. They are not the chance that you have it.</p>
   </div>
 
-  <aside class="aside-card" aria-labelledby="entered-heading">
+  <aside class="aside-stack">
+  {% set ref = result.referral %}
+  {% if ref %}
+  <section class="aside-card referral urgency-{{ ref.urgency }}" aria-labelledby="referral-heading">
+    <h2 id="referral-heading">Who to see</h2>
+    <p class="referral-doctor"><strong>{{ ref.specialist.title }}</strong><span>Specialises in {{ ref.specialist.focus }}.</span></p>
+    <p class="referral-advice">{{ ref.advice }}</p>
+    <p class="referral-severity">
+      {% if ref.severity %}Severity: <strong>{{ ref.severity }}</strong>{% if ref.severity_from %} (because you entered {{ ref.severity_from|join(", ") }}){% endif %}.
+      {% else %}Severity not given. Choose how bad it feels on the form for more specific advice.{% endif %}
+    </p>
+    {% if ref.also_relevant %}
+      <p class="referral-also">Also relevant:
+        {% for symptom, doc in ref.also_relevant %}{{ doc.title }} for your {{ symptom }}{{ "; " if not loop.last else "." }}{% endfor %}
+      </p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="aside-card" aria-labelledby="entered-heading">
     <h2 id="entered-heading">Your symptoms</h2>
     <ul class="tag-list">
       {% for s in result.known %}<li>{{ s }}</li>{% endfor %}
@@ -109,6 +132,7 @@
       <button type="button" class="secondary-button" data-print hidden>Print or save as PDF</button>
       <a class="secondary" href="{{ url_for('index') }}">Check different symptoms</a>
     </div>
+  </section>
   </aside>
 </div>
 {% else %}

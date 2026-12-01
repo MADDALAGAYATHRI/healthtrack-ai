@@ -129,3 +129,11 @@ def test_rate_limit_is_per_client_ip(make_client):
 def test_html_pages_are_not_rate_limited(make_client):
     client = make_client(API_RATE_LIMIT=1, API_RATE_WINDOW=60)
     assert all(client.get("/").status_code == 200 for _ in range(5))
+
+
+def test_api_returns_a_referral_and_validates_severity(api):
+    body = predict(api, {"symptoms": ["sore throat", "painful swallowing", "swollen glands"], "severity": "moderate"}).get_json()
+    assert body["referral"]["specialist"] == "ENT specialist"
+    assert body["referral"]["urgency"] == "routine"
+    assert predict(api, {"symptoms": ["fever"], "severity": "extreme"}).status_code == 400
+    assert predict(api, {"symptoms": ["fever"], "severity": 3}).status_code == 400
