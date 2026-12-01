@@ -1,5 +1,6 @@
 {
   "selected_model": "MultinomialNB",
+  "model_version": "multinomialnb-04cc465a48",
   "selection_criterion": "lowest log loss under partial symptom reporting",
   "rows": 3000,
   "symptoms": 50,

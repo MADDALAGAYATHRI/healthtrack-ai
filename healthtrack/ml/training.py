@@ -12,6 +12,7 @@ dropped at random. The winner is picked on that scenario, then refit on all data
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -208,10 +209,12 @@ def train_and_evaluate(
         best_name, fitted[best_name], x_train, y_train, x_test, y_test, x_partial
     )
     final = candidate_estimators()[best_name].fit(features, labels)
-    SymptomModel(final, symptoms, temperature, unusual_threshold).save(model_path)
+    version = model_version(data_path, best_name)
+    SymptomModel(final, symptoms, temperature, unusual_threshold, version).save(model_path)
 
     report = {
         "selected_model": best_name,
+        "model_version": version,
         "selection_criterion": "lowest log loss under partial symptom reporting",
         "rows": int(len(labels)),
         "symptoms": len(symptoms),
@@ -227,6 +230,17 @@ def train_and_evaluate(
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+def model_version(data_path: Path, model_name: str) -> str:
+    """A short, stable id for a trained model: a hash of the dataset bytes, the training settings and the
+    scikit-learn version, prefixed with the model type. Same inputs always give the same id."""
+    settings = json.dumps(
+        [RANDOM_SEED, TEST_SIZE, DROP_PROBABILITY, UNUSUAL_QUANTILE, CALIBRATION_FOLDS, sklearn.__version__],
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(Path(data_path).read_bytes() + settings.encode()).hexdigest()[:10]
+    return f"{model_name.lower()}-{digest}"
 
 
 def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> SymptomModel:

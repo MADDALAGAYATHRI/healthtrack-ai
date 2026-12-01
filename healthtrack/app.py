@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import secrets
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 from healthtrack.api import create_api_blueprint
 from healthtrack.context import AGE_BANDS, DURATION_UNITS, ONSETS, parse_context
 from healthtrack.diary import build_timeline, clean_episode
+from healthtrack.events import configure_logging, log_check, log_event
 from healthtrack.fhir import to_fhir_bundle
 from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.interpret import interpret
@@ -58,7 +60,10 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     retention = retention_days(app.config["RETENTION_DAYS"])
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=retention)  # the anonymous id outlives the browser tab
+    configure_logging(os.environ.get("EVENT_LOG", "1") != "0")
+    started = time.monotonic()
     model = ensure_model(Path(app.config["MODEL_PATH"]))
+    log_event("model_loaded", model_version=model.version, symptoms=len(model.symptoms), conditions=len(model.conditions))
     store = ResultStore(app.config["DB_PATH"])
     limiter = RateLimiter(app.config["API_RATE_LIMIT"], app.config["API_RATE_WINDOW"])
     app.register_blueprint(create_api_blueprint(model, limiter))
@@ -123,6 +128,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             parse_context(form)  # report bad details before anything else
             reading = interpret(typed, model.vocabulary)
             if form.get("confirmed") != "yes" and reading.needs_confirmation:
+                log_event(
+                    "confirm_shown",
+                    negation_count=sum(i.negated for i in reading.items),
+                    suggestion_count=sum(i.status == "suggested" for i in reading.items),
+                )
                 return render_template("confirm.html", reading=reading, typed=typed, form=form, case_fields=CASE_FIELDS)
             if form.get("confirmed") == "yes":
                 accepted = {tuple(v.split("=>", 1)) for k, v in form.items() if k.startswith("fix") and "=>" in v}
@@ -133,7 +143,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             ruled_out = list(dict.fromkeys([*ruled_out, *extra_ruled_out]))
             result = run_check(raw, model, ruled_out, form.get("severity"), parse_context(form))
         except SymptomInputError as error:
+            log_event("check_completed", source="web", outcome="invalid_input")
             return render_form(typed, str(error), form), 400
+        answered = "answer_yes" in form or "answer_no" in form
+        log_check(result, "web", confirmed=form.get("confirmed") == "yes", followup_answer=answered)
         return render_results(result, effect=describe_answer(form, model, result.predictions))
 
     @app.post("/edit")
@@ -151,6 +164,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         except SymptomInputError as error:
             return render_form(raw, str(error), request.form), 400
         text = explainer.summarize(result)
+        log_event("ai_summary", available=text is not None)
         return render_results(result, ai_summary=text, ai_failed=text is None)
 
     def current_owner() -> str:
@@ -171,7 +185,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not result.ok:
             flash("There is nothing to save because no prediction could be made.", "error")
             return redirect(url_for("index"))
-        store.save(current_owner(), result.known, result.predictions, episode)
+        store.save(current_owner(), result.known, result.predictions, episode, model.version)
+        log_event("result_saved", symptom_count=len(result.known), has_episode=episode is not None, model_version=model.version)
         flash("Result saved.", "success")
         return redirect(url_for("diary_timeline", name=episode) if episode else url_for("saved"))
 
@@ -238,6 +253,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             flash("Tick the box to confirm before deleting everything.", "error")
             return redirect(url_for("privacy"))
         count = store.delete_all(current_owner())
+        log_event("data_deleted", count=count)
         flash(f"Deleted {count} saved result{'s' if count != 1 else ''}.", "success")
         return redirect(url_for("privacy"))
 
@@ -252,7 +268,13 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/healthz")
     def healthz():
-        return {"status": "ok", "conditions": len(model.conditions), "symptoms": len(model.symptoms)}
+        return {
+            "status": "ok",
+            "conditions": len(model.conditions),
+            "symptoms": len(model.symptoms),
+            "model_version": model.version,
+            "uptime_seconds": round(time.monotonic() - started, 1),
+        }
 
     # ---------- error pages ----------
     @app.errorhandler(400)

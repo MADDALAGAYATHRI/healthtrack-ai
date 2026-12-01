@@ -37,6 +37,7 @@ def to_records(results: list[SavedResult]) -> list[dict]:
             "created_at": r.created_at,
             "symptoms": r.symptoms,
             "episode": r.episode,
+            "model_version": r.model_version,
             "predictions": [
                 {"rank": rank, "condition": p.condition, "confidence": round(p.confidence, 4)}
                 for rank, p in enumerate(r.predictions, start=1)

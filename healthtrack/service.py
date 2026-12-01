@@ -6,7 +6,15 @@ from dataclasses import dataclass, field
 
 from healthtrack.context import AGE_IMPLAUSIBLE, CaseContext
 from healthtrack.followup import FollowUp, suggest_followups
-from healthtrack.ml.model import NoPredictionError, Prediction, PredictionError, SymptomModel
+from healthtrack.ml.model import (
+    AgeFilteredError,
+    NoPredictionError,
+    Prediction,
+    PredictionError,
+    SymptomModel,
+    UnrecognisedSymptomsError,
+    UnusualCombinationError,
+)
 from healthtrack.referrals import URGENCY_ORDER, Referral, base_urgency, parse_severity, raise_urgency, recommend
 from healthtrack.safety import Escalation, RedFlagRule, check_context_rules, check_red_flags
 from healthtrack.symptoms import SymptomInputError, parse_symptoms
@@ -32,6 +40,7 @@ class CheckResult:
     raised_by: list[Escalation] = field(default_factory=list)  # the ones that lifted the level above its base
     referral: Referral | None = None  # who to see for the top condition, and how soon
     message: str | None = None  # set when no prediction could be made
+    reason: str | None = None  # short code for why: unrecognised | low_confidence | unusual_combination | age_filter
 
     @property
     def ok(self) -> bool:
@@ -53,6 +62,14 @@ class CheckResult:
             for e in self.escalations if e.level == "emergency"
         ]
         return [alert.message for alert in self.alerts] + extra
+
+
+_REASONS = {
+    AgeFilteredError: "age_filter",
+    UnrecognisedSymptomsError: "unrecognised",
+    NoPredictionError: "low_confidence",
+    UnusualCombinationError: "unusual_combination",
+}
 
 
 def rule_level(symptoms: list[str], severity: str | None, context: CaseContext) -> str:
@@ -98,12 +115,13 @@ def run_check(
         result.hidden = [p.condition for p in predictions if p.condition in unlikely]
         result.predictions = [p for p in predictions if p.condition not in unlikely]
         if not result.predictions:
-            raise NoPredictionError(
+            raise AgeFilteredError(
                 "None of the conditions this demo knows about fit this age group, so we won't rank any. "
                 "Please speak to a healthcare provider."
             )
     except PredictionError as error:
         result.message = str(error)
+        result.reason = _REASONS.get(type(error), "no_prediction")
         base = base_urgency(result.severity, parsed.known, bool(result.alerts))
         result.raised_by = _raised_by(result, max(["routine", base], key=URGENCY_ORDER.index))
         return result

@@ -34,6 +34,10 @@ class UnusualCombinationError(PredictionError):
     """The symptoms together fit none of the known conditions well, so we do not rank anything."""
 
 
+class AgeFilteredError(PredictionError):
+    """Every suggestion was hidden as very unlikely for the age group."""
+
+
 class StaleModelError(Exception):
     """The saved model file predates calibration and must be retrained."""
 
@@ -48,9 +52,11 @@ class SymptomModel:
     """A trained estimator plus the symptom vocabulary it was trained on."""
 
     def __init__(
-        self, estimator, symptoms: list[str], temperature: float = 1.0, unusual_threshold: float | None = None
+        self, estimator, symptoms: list[str], temperature: float = 1.0, unusual_threshold: float | None = None,
+        version: str = "unversioned",
     ):
         self._estimator = estimator
+        self.version = version  # identifies the data, settings and library the model was trained with
         self.temperature = temperature  # probability calibration, 1.0 = none (see ml/calibration.py)
         self.unusual_threshold = unusual_threshold  # best-fit scores below this are "unusual"; None = check off
         self.symptoms = list(symptoms)
@@ -179,11 +185,13 @@ class SymptomModel:
         joblib.dump({
             "estimator": self._estimator, "symptoms": self.symptoms,
             "temperature": self.temperature, "unusual_threshold": self.unusual_threshold,
+            "version": self.version,
         }, path)
 
     @classmethod
     def load(cls, path: Path) -> "SymptomModel":
         payload = joblib.load(path)
-        if "temperature" not in payload:
-            raise StaleModelError(f"{path} was saved before calibration existed; retrain it.")
-        return cls(payload["estimator"], payload["symptoms"], payload["temperature"], payload["unusual_threshold"])
+        if "temperature" not in payload or "version" not in payload:
+            raise StaleModelError(f"{path} was saved by an older version of this app; retrain it.")
+        return cls(payload["estimator"], payload["symptoms"], payload["temperature"], payload["unusual_threshold"],
+                   payload["version"])

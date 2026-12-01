@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS saved_results (
     symptoms TEXT NOT NULL,      -- JSON list of strings
     predictions TEXT NOT NULL,   -- JSON list of {condition, confidence}
     owner TEXT,                  -- anonymous session id; NULL on rows saved before owners existed
-    episode TEXT                 -- optional diary episode name chosen by the user
+    episode TEXT,                -- optional diary episode name chosen by the user
+    model_version TEXT           -- which trained model produced the scores; NULL on older rows
 )
 """
 
@@ -40,6 +41,7 @@ class SavedResult:
     symptoms: list[str]
     predictions: list[Prediction]
     episode: str | None = None
+    model_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,8 @@ class ResultStore:
             conn.execute("ALTER TABLE saved_results ADD COLUMN owner TEXT")
         if "episode" not in columns:
             conn.execute("ALTER TABLE saved_results ADD COLUMN episode TEXT")
+        if "model_version" not in columns:
+            conn.execute("ALTER TABLE saved_results ADD COLUMN model_version TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_results_owner ON saved_results (owner)")
 
     def _connect(self) -> sqlite3.Connection:
@@ -80,14 +84,16 @@ class ResultStore:
         return conn
 
     def save(
-        self, owner: str, symptoms: list[str], predictions: list[Prediction], episode: str | None = None
+        self, owner: str, symptoms: list[str], predictions: list[Prediction], episode: str | None = None,
+        model_version: str | None = None,
     ) -> int:
         payload = json.dumps([{"condition": p.condition, "confidence": p.confidence} for p in predictions])
         created = self._clock().isoformat(timespec="seconds")
         with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
-                "INSERT INTO saved_results (created_at, symptoms, predictions, owner, episode) VALUES (?, ?, ?, ?, ?)",
-                (created, json.dumps(symptoms), payload, owner, episode),
+                "INSERT INTO saved_results (created_at, symptoms, predictions, owner, episode, model_version) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (created, json.dumps(symptoms), payload, owner, episode, model_version),
             )
             return int(cursor.lastrowid)
 
@@ -144,4 +150,5 @@ class ResultStore:
             symptoms=json.loads(row["symptoms"]),
             predictions=[Prediction(p["condition"], p["confidence"]) for p in json.loads(row["predictions"])],
             episode=row["episode"],
+            model_version=row["model_version"],
         )

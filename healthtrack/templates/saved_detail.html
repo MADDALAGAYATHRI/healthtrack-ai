@@ -23,7 +23,7 @@
         </li>
       {% endfor %}
     </ol>
-    <p class="caveat">These are the scores from when the result was saved. Running the check again uses the current model.</p>
+    <p class="caveat">These are the scores from when the result was saved{% if r.model_version %}, from model <code>{{ r.model_version }}</code>{% endif %}. Running the check again uses the current model.</p>
   </div>
 
   <aside class="aside-card" aria-labelledby="entered-heading">

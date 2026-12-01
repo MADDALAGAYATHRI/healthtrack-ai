@@ -14,6 +14,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from healthtrack.context import parse_context
+from healthtrack.events import log_check, log_event
 from healthtrack.ml.model import SymptomModel
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.safety import URGENT_ADVICE
@@ -100,9 +101,13 @@ def create_api_blueprint(model: SymptomModel, limiter: RateLimiter) -> Blueprint
                 severity=severity_from_body(body), context=parse_context(body),
             )
         except SymptomInputError as exc:
+            log_event("api_predict", status=400)
             return error(400, "invalid_input", str(exc))
+        log_check(result, "api")
         if not result.ok:
+            log_event("api_predict", status=422)
             return error(422, "no_prediction", result.message or "No prediction could be made.", **result_to_json(result))
+        log_event("api_predict", status=200)
         return jsonify(result_to_json(result)), 200
 
     @api.errorhandler(413)
