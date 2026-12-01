@@ -231,3 +231,52 @@ def test_model_page_without_report_explains_how_to_create_one(trained, tmp_path)
     response = app.test_client().get("/model")
     assert response.status_code == 200
     assert "No training report found" in response.get_data(as_text=True)
+
+
+# ---------- saved results: detail, filter, export ----------
+def save(client, symptoms):
+    client.post("/save", data={"csrf_token": TOKEN, "symptoms": symptoms})
+
+
+def test_saved_detail_shows_symptoms_full_ranking_and_timestamp(client):
+    save(client, "headache")  # several conditions, so more than the 3 shown on the list
+    html = client.get("/saved").get_data(as_text=True)
+    detail_url = re.search(r'href="(/saved/\d+)"', html).group(1)
+    detail = client.get(detail_url).get_data(as_text=True)
+    assert "Saved result" in detail
+    assert "<time datetime=" in detail
+    assert "<li>headache</li>" in detail
+    assert detail.count('class="prediction-card') == 5
+
+
+def test_saved_detail_unknown_id_returns_404(client):
+    assert client.get("/saved/9999").status_code == 404
+
+
+def test_saved_list_filters_server_side_without_js(client):
+    save(client, "fever, body aches, chills")
+    save(client, "sneezing, itchy eyes")
+    html = client.get("/saved?q=sneezing").get_data(as_text=True)
+    assert "Allergic Rhinitis" in html and "Influenza" not in html
+    assert "1 of 2 saved" in html
+    assert "No saved results match" in client.get("/saved?q=toothache").get_data(as_text=True)
+
+
+def test_export_json_downloads_all_saved_results(client):
+    save(client, "fever, body aches, chills")
+    response = client.get("/saved/export.json")
+    assert response.mimetype == "application/json"
+    assert "attachment" in response.headers["Content-Disposition"]
+    [record] = response.get_json()["saved_results"]
+    assert record["symptoms"] == ["fever", "body aches", "chills"]
+    assert record["predictions"][0]["condition"] == "Influenza"
+
+
+def test_export_csv_downloads_one_row_per_prediction(client):
+    save(client, "sneezing, itchy eyes")
+    response = client.get("/saved/export.csv")
+    assert response.mimetype == "text/csv"
+    assert "healthtrack-saved-results.csv" in response.headers["Content-Disposition"]
+    lines = response.get_data(as_text=True).strip().splitlines()
+    assert lines[0] == "id,created_at,symptoms,rank,condition,confidence"
+    assert ",Allergic Rhinitis," in lines[1]

@@ -3,12 +3,25 @@
 {% block content %}
 <section class="intro"><h1>Saved results</h1></section>
 
-{% if results %}
+{% if total %}
   <div class="saved-tools">
-    <span class="saved-count" id="saved-count" aria-live="polite">{{ results|length }} saved</span>
-    <input type="search" class="chip-filter" id="saved-filter" placeholder="Filter by symptom or condition…"
-           aria-label="Filter saved results" aria-controls="saved-list" hidden>
+    <form method="get" action="{{ url_for('saved') }}" class="filter-form" role="search">
+      <label for="saved-filter" class="visually-hidden">Filter saved results</label>
+      <input type="search" class="chip-filter" id="saved-filter" name="q" value="{{ query }}" maxlength="100"
+             placeholder="Filter by symptom or condition…" aria-controls="saved-list">
+      <button type="submit" class="secondary-button">Filter</button>
+      {% if query %}<a class="secondary" href="{{ url_for('saved') }}">Clear</a>{% endif %}
+    </form>
+    <div class="export-links">
+      <span class="saved-count" id="saved-count" aria-live="polite" data-total="{{ total }}">
+        {% if query %}{{ results|length }} of {{ total }} saved{% else %}{{ total }} saved{% endif %}
+      </span>
+      <a class="secondary-button" href="{{ url_for('export_csv') }}" download>Export CSV</a>
+      <a class="secondary-button" href="{{ url_for('export_json') }}" download>Export JSON</a>
+    </div>
   </div>
+
+  {% if results %}
   <ul class="saved-list" id="saved-list">
     {% for r in results %}
       <li class="saved-card">
@@ -25,9 +38,12 @@
             <li>{{ p.condition }} <span class="score">{{ "%.0f"|format(p.confidence * 100) }}%</span></li>
           {% endfor %}
         </ul>
+        <a class="card-link" href="{{ url_for('saved_detail', result_id=r.id) }}">View details<span class="visually-hidden"> for the result from {{ r.created_at }}</span></a>
       </li>
     {% endfor %}
   </ul>
+  {% endif %}
+  <p class="empty" id="saved-none" {% if results %}hidden{% endif %}>No saved results match that filter.</p>
 {% else %}
   <div class="empty">
     <p>Nothing saved yet. Check your symptoms and choose Save result to keep a copy here.</p>

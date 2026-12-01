@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
 import secrets
 from pathlib import Path
 
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 
 from healthtrack.followup import apply_answer
+from healthtrack.saved_results import clean_query, filter_results, to_csv, to_records
 from healthtrack.insights import build_insights, load_metrics
 from healthtrack.ml.training import DEFAULT_METRICS_PATH, DEFAULT_MODEL_PATH, ensure_model
 from healthtrack.safety import URGENT_ADVICE
@@ -105,7 +107,30 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/saved")
     def saved():
-        return render_template("saved.html", results=store.list())
+        everything = store.list()
+        query = clean_query(request.args.get("q"))
+        return render_template(
+            "saved.html", results=filter_results(everything, query), total=len(everything), query=query
+        )
+
+    @app.get("/saved/<int:result_id>")
+    def saved_detail(result_id: int):
+        result = store.get(result_id)
+        if result is None:
+            abort(404)
+        return render_template("saved_detail.html", r=result)
+
+    def download(body: str, mimetype: str, filename: str) -> Response:
+        return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    @app.get("/saved/export.json")
+    def export_json():
+        body = json.dumps({"saved_results": to_records(store.list())}, indent=2)
+        return download(body, "application/json", "healthtrack-saved-results.json")
+
+    @app.get("/saved/export.csv")
+    def export_csv():
+        return download(to_csv(store.list()), "text/csv", "healthtrack-saved-results.csv")
 
     @app.post("/saved/<int:result_id>/delete")
     def delete_saved(result_id: int):

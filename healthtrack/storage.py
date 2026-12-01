@@ -56,6 +56,11 @@ class ResultStore:
             rows = conn.execute("SELECT * FROM saved_results ORDER BY id DESC").fetchall()
         return [self._to_result(row) for row in rows]
 
+    def get(self, result_id: int) -> SavedResult | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM saved_results WHERE id = ?", (result_id,)).fetchone()
+        return self._to_result(row) if row else None
+
     def delete(self, result_id: int) -> bool:
         with closing(self._connect()) as conn, conn:
             return conn.execute("DELETE FROM saved_results WHERE id = ?", (result_id,)).rowcount > 0

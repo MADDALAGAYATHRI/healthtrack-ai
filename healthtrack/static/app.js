@@ -78,20 +78,23 @@
     button.addEventListener("click", function () { window.print(); });
   });
 
-  // ---------- saved list: text filter ----------
+  // ---------- saved list: live text filter (the form also works without JS via ?q=) ----------
   var savedFilter = document.getElementById("saved-filter");
   if (savedFilter) {
     var cards = Array.prototype.slice.call(document.querySelectorAll(".saved-card"));
     var count = document.getElementById("saved-count");
-    reveal(savedFilter);
+    var none = document.getElementById("saved-none");
+    var total = count ? Number(count.dataset.total) : cards.length;
     savedFilter.addEventListener("input", function () {
       var q = savedFilter.value.trim().toLowerCase();
       var shown = 0;
       cards.forEach(function (card) {
-        card.hidden = q !== "" && card.textContent.toLowerCase().indexOf(q) === -1;
+        var text = card.querySelector(".symptom-summary").textContent + " " + card.querySelector(".mini-predictions").textContent;
+        card.hidden = q !== "" && text.toLowerCase().indexOf(q) === -1;
         if (!card.hidden) shown++;
       });
-      if (count) count.textContent = shown + " of " + cards.length + " saved";
+      if (count) count.textContent = (shown === total ? total : shown + " of " + total) + " saved";
+      if (none) none.hidden = shown !== 0;
     });
   }
 })();

@@ -49,3 +49,9 @@ def test_sql_metacharacters_are_stored_literally(store):
     assert store.list()[0].symptoms == [evil]
     with sqlite3.connect(store.db_path) as conn:  # table still exists
         assert conn.execute("SELECT COUNT(*) FROM saved_results").fetchone()[0] == 1
+
+
+def test_get_returns_one_result_or_none(store):
+    new_id = store.save(["fever"], PREDS)
+    assert store.get(new_id).symptoms == ["fever"]
+    assert store.get(new_id + 1) is None

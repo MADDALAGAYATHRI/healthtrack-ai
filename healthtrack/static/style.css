@@ -242,7 +242,14 @@ meter::-moz-meter-bar { background: var(--pine); border-radius: 999px; }
 
 /* ---------- saved list ---------- */
 .saved-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
-.saved-tools[hidden] { display: none; }
+.filter-form, .export-links { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.filter-form { flex: 1 1 24rem; }
+.filter-form .chip-filter { flex: 1 1 12rem; width: auto; max-width: 22rem; }
+.export-links .secondary-button, .filter-form .secondary-button { padding: .45rem 1rem; font-size: .9rem; text-decoration: none; }
+.card-link { display: inline-block; margin-top: .6rem; color: var(--pine); font-weight: 600; font-size: .9rem; }
+.breadcrumb { margin: 0 0 1rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.saved-card[hidden], .empty[hidden] { display: none; }
 .saved-count { color: var(--muted); font-size: .9rem; }
 .saved-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
 .saved-card { padding: 1.1rem 1.25rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; box-shadow: var(--shadow); }
