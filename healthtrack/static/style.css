@@ -399,3 +399,13 @@ code { font-size: .9em; background: var(--pine-light); border-radius: 4px; paddi
 .reliability .num { font-variant-numeric: tabular-nums; margin-left: .4rem; font-size: .85rem; }
 .subhead { font-family: var(--serif); font-size: 1.05rem; margin: 1.25rem 0 .25rem; }
 .caveat-note { margin: 1rem 0 0; }
+
+/* ---------- confirm step ---------- */
+.confirm-original { margin-top: 0; color: var(--muted); }
+.fix { border: 1px solid var(--rule); border-radius: 8px; padding: .6rem .9rem; margin: 0 0 .6rem; display: grid; gap: .3rem; background: #fff; }
+.fix legend { font-weight: 600; padding: 0 .3rem; }
+.fix label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
+.fix input { accent-color: var(--pine); width: 1.05rem; height: 1.05rem; }
+.confirm-form .actions { margin-top: 1.25rem; }
+.confirm-form .subhead { margin-top: 1.1rem; }
+.confirm-form .tag-list { margin-bottom: .25rem; }

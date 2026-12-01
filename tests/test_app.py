@@ -594,3 +594,70 @@ def test_unusual_combination_page_explains_and_does_not_rank(client):
 def test_unusual_combination_through_the_api_is_a_422(client):
     r = client.post("/api/predict", json={"symptoms": ["nosebleed", "itching", "loss of smell"]})
     assert r.status_code == 422 and "unusual" in r.get_json()["message"]
+
+
+# ---------- negation and typo confirm step ----------
+def test_negation_shows_the_reading_first_and_does_not_predict(client):
+    response = post(client, "/check", symptoms="no fever, chills, body aches")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Is this what you meant?" in html and "Nothing has been checked yet" in html
+    assert "Symptoms you said you do not have" in html and "Top match" not in html
+    assert 'name="confirmed" value="yes"' in html
+
+
+def test_confirming_a_negation_rules_the_symptom_out_and_predicts(client):
+    html = post(client, "/check", symptoms="no chills, fever, cough", confirmed="yes").get_data(as_text=True)
+    assert "Not present: chills" in html and "Based on: fever, cough" in html
+    assert "COVID-19" in html
+
+
+def test_typo_is_offered_never_silently_corrected(client):
+    html = post(client, "/check", symptoms="hedache, nausea").get_data(as_text=True)
+    assert "Did you mean" in html and "<strong>headache</strong>" in html
+    assert "required" in html  # the user has to choose; no default
+    assert "Top match" not in html
+
+
+def test_unconfirmed_typo_is_left_out_of_the_result(client):
+    html = post(client, "/check", symptoms="hedache, fever, chills", confirmed="yes", fix1="skip").get_data(as_text=True)
+    assert "Based on: fever, chills" in html and "headache" not in html.split("Based on:")[1].split("</p>")[0]
+
+
+def test_confirmed_typo_is_used(client):
+    html = post(client, "/check", symptoms="hedache, nausea, sensitivity to light", confirmed="yes",
+                fix1="hedache=>headache").get_data(as_text=True)
+    assert "Based on: headache, nausea, sensitivity to light" in html and "Migraine" in html
+
+
+def test_a_forged_correction_is_ignored(client):
+    html = post(client, "/check", symptoms="hedache, fever", confirmed="yes", fix1="hedache=>chest pain").get_data(as_text=True)
+    assert "chest pain" not in html.split("Based on:")[1].split("</p>")[0]
+
+
+def test_only_negations_gives_a_clear_error_not_a_crash(client):
+    response = post(client, "/check", symptoms="no fever", confirmed="yes")
+    assert response.status_code == 400 and "at least one symptom" in response.get_data(as_text=True)
+
+
+def test_edit_returns_to_the_form_with_the_text_and_details_kept(client):
+    html = post(client, "/edit", symptoms="no fever, chills", severity="moderate", duration_value="3").get_data(as_text=True)
+    assert ">no fever, chills</textarea>" in html
+    assert 'value="3"' in html
+
+
+def test_details_survive_the_confirm_step(client):
+    html = post(client, "/check", symptoms="no chills, fever, cough", severity="mild", duration_value="4",
+                duration_unit="days").get_data(as_text=True)
+    assert 'name="duration_value" value="4"' in html and 'name="severity" value="mild"' in html
+
+
+def test_confirm_step_requires_csrf_and_rejects_script_text(client):
+    assert client.post("/check", data={"symptoms": "no fever"}).status_code == 400
+    assert post(client, "/check", symptoms="no fever<script>").status_code == 400
+    assert client.post("/edit", data={"symptoms": "x"}).status_code == 400
+
+
+def test_negating_a_red_flag_symptom_cannot_hide_a_red_flag_the_user_also_entered(client):
+    html = post(client, "/check", symptoms="chest pain, shortness of breath, no chest pain", confirmed="yes").get_data(as_text=True)
+    assert 'class="urgent" role="alert"' in html  # still treated as present

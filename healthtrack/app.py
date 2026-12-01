@@ -14,6 +14,7 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 from healthtrack.api import create_api_blueprint
 from healthtrack.context import DURATION_UNITS, ONSETS, parse_context
 from healthtrack.followup import apply_answer, describe_answer
+from healthtrack.interpret import interpret
 from healthtrack.privacy import DEFAULT_RETENTION_DAYS, owner_id, retention_days
 from healthtrack.ratelimit import RateLimiter
 from healthtrack.referrals import CONDITION_SPECIALISTS, SEVERITY_LEVELS, URGENCY_LABELS
@@ -27,6 +28,8 @@ from healthtrack.storage import ResultStore
 from healthtrack.symptoms import MAX_SYMPTOMS
 
 ROOT = Path(__file__).resolve().parents[1]
+# Optional form fields carried between pages (confirm step, follow-up answers).
+CASE_FIELDS = ("severity", "duration_value", "duration_unit", "onset", "severity_score")
 
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -110,12 +113,29 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.post("/check")
     def check():
-        raw, ruled_out = apply_answer(request.form, model.vocabulary)
+        form = request.form
+        typed = form.get("symptoms", "")
+        extra_ruled_out: list[str] = []
         try:
-            result = run_check(raw, model, ruled_out, request.form.get("severity"), parse_context(request.form))
+            parse_context(form)  # report bad details before anything else
+            reading = interpret(typed, model.vocabulary)
+            if form.get("confirmed") != "yes" and reading.needs_confirmation:
+                return render_template("confirm.html", reading=reading, typed=typed, form=form, case_fields=CASE_FIELDS)
+            if form.get("confirmed") == "yes":
+                accepted = {tuple(v.split("=>", 1)) for k, v in form.items() if k.startswith("fix") and "=>" in v}
+                resolved = reading.resolve(accepted)
+                form = {**form, "symptoms": resolved.text}
+                extra_ruled_out = resolved.negated
+            raw, ruled_out = apply_answer(form, model.vocabulary)
+            ruled_out = list(dict.fromkeys([*ruled_out, *extra_ruled_out]))
+            result = run_check(raw, model, ruled_out, form.get("severity"), parse_context(form))
         except SymptomInputError as error:
-            return render_form(raw, str(error), request.form), 400
-        return render_results(result, effect=describe_answer(request.form, model, result.predictions))
+            return render_form(typed, str(error), form), 400
+        return render_results(result, effect=describe_answer(form, model, result.predictions))
+
+    @app.post("/edit")
+    def edit_input():
+        return render_form(request.form.get("symptoms", ""), None, request.form)
 
     @app.post("/summary")
     def summary():
