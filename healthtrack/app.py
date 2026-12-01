@@ -14,6 +14,7 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 from healthtrack.api import create_api_blueprint
 from healthtrack.context import AGE_BANDS, DURATION_UNITS, ONSETS, parse_context
 from healthtrack.diary import build_timeline, clean_episode
+from healthtrack.fhir import to_fhir_bundle
 from healthtrack.followup import apply_answer, describe_answer
 from healthtrack.interpret import interpret
 from healthtrack.privacy import DEFAULT_RETENTION_DAYS, owner_id, retention_days
@@ -215,6 +216,14 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.get("/saved/export.csv")
     def export_csv():
         return download(to_csv(store.list(current_owner())), "text/csv", "healthtrack-saved-results.csv")
+
+    @app.get("/saved/<int:result_id>/export.fhir.json")
+    def export_fhir(result_id: int):
+        result = store.get(current_owner(), result_id)
+        if result is None:
+            abort(404)
+        body = json.dumps(to_fhir_bundle(result), indent=2)
+        return download(body, "application/fhir+json", f"healthtrack-result-{result_id}.fhir.json")
 
     @app.post("/saved/<int:result_id>/delete")
     def delete_saved(result_id: int):

@@ -38,6 +38,8 @@
         <button type="submit" class="primary">Run this check again</button>
       </form>
       <button type="button" class="secondary-button" data-print hidden>Print or save as PDF</button>
+      <a class="secondary" href="{{ url_for('export_fhir', result_id=r.id) }}" download>Download FHIR-style JSON</a>
+      <p class="hint">Illustrative FHIR R4-shaped data, not a validated FHIR profile.</p>
       <form method="post" action="{{ url_for('delete_saved', result_id=r.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="link-danger">Delete this result</button>

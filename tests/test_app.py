@@ -798,3 +798,40 @@ def test_timeline_title_uses_the_spelling_first_used(client):
     save_episode(client, "fever, body aches, chills", "Flu December")
     save_episode(client, "fever, cough", "flu december")
     assert "<h1>Flu December</h1>" in client.get("/diary/timeline?name=FLU DECEMBER").get_data(as_text=True)
+
+
+# ---------- FHIR-style export ----------
+def test_fhir_export_downloads_a_valid_bundle_for_my_result(client):
+    from healthtrack.fhir import validate_bundle
+
+    save(client, "fever, body aches, chills")
+    detail_url = re.search(r'href="(/saved/\d+)"', client.get("/saved").get_data(as_text=True)).group(1)
+    response = client.get(f"{detail_url}/export.fhir.json")
+    assert response.status_code == 200
+    assert response.mimetype == "application/fhir+json"
+    assert "healthtrack-result-" in response.headers["Content-Disposition"] and "attachment" in response.headers["Content-Disposition"]
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    bundle = response.get_json(force=True)
+    assert validate_bundle(bundle) == []
+    assert [o["resource"]["code"]["text"] for o in bundle["entry"][:3]] == ["fever", "body aches", "chills"]
+    assert bundle["entry"][3]["resource"]["code"]["text"] == "Influenza"
+
+
+def test_fhir_export_is_linked_from_the_detail_page_with_the_illustrative_label(client):
+    save(client, "fever, body aches, chills")
+    url = re.search(r'href="(/saved/\d+)"', client.get("/saved").get_data(as_text=True)).group(1)
+    html = client.get(url).get_data(as_text=True)
+    assert f'href="{url}/export.fhir.json"' in html and "not a validated FHIR profile" in html
+
+
+def test_another_session_cannot_download_my_fhir_export(trained, tmp_path):
+    app = make_app(trained, tmp_path)
+    a, b = browser(app), browser(app)
+    save_for(a)
+    url = first_detail_url(a)
+    assert a.get(f"{url}/export.fhir.json").status_code == 200
+    assert b.get(f"{url}/export.fhir.json").status_code == 404  # guessing the id gets nothing
+
+
+def test_fhir_export_of_an_unknown_id_is_a_404(client):
+    assert client.get("/saved/9999/export.fhir.json").status_code == 404
