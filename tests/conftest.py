@@ -23,3 +23,13 @@ def trained(tmp_path_factory):
 @pytest.fixture(scope="session")
 def model(trained):
     return SymptomModel.load(trained["model_path"])
+
+
+@pytest.fixture(scope="session", autouse=True)
+def committed_metrics_are_never_modified():
+    """models/metrics.json is a committed report: a test that retrains with default paths would overwrite it."""
+    from healthtrack.ml.training import DEFAULT_METRICS_PATH
+
+    before = DEFAULT_METRICS_PATH.read_bytes()
+    yield
+    assert DEFAULT_METRICS_PATH.read_bytes() == before, "a test overwrote models/metrics.json: pass metrics_path=tmp_path"

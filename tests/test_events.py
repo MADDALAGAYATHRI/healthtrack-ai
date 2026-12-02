@@ -190,7 +190,7 @@ def test_a_model_file_without_a_version_is_retrained(model, tmp_path):
 
     path = tmp_path / "noversion.joblib"
     joblib.dump({"estimator": model._estimator, "symptoms": model.symptoms, "temperature": 1.0, "unusual_threshold": None}, path)
-    assert ensure_model(path).version.startswith("multinomialnb-")
+    assert ensure_model(path, tmp_path / "metrics.json").version.startswith("multinomialnb-")
 
 
 # ---------- the version is stamped on saved results ----------

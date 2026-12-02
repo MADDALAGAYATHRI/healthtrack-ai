@@ -184,7 +184,7 @@ def test_a_model_file_from_before_calibration_is_refused_and_retrained(model, tm
     joblib.dump({"estimator": model._estimator, "symptoms": model.symptoms}, path)  # the old format
     with pytest.raises(StaleModelError):
         SymptomModel.load(path)
-    fresh = ensure_model(path)  # retrains instead of silently running uncalibrated
+    fresh = ensure_model(path, tmp_path / "metrics.json")  # retrains instead of silently running uncalibrated
     assert fresh.temperature != 1.0 or fresh.unusual_threshold is not None
 
 

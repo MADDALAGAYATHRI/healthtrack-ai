@@ -62,7 +62,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=retention)  # the anonymous id outlives the browser tab
     configure_logging(os.environ.get("EVENT_LOG", "1") != "0")
     started = time.monotonic()
-    model = ensure_model(Path(app.config["MODEL_PATH"]))
+    model = ensure_model(Path(app.config["MODEL_PATH"]), Path(app.config["METRICS_PATH"]))
     log_event("model_loaded", model_version=model.version, symptoms=len(model.symptoms), conditions=len(model.conditions))
     store = ResultStore(app.config["DB_PATH"])
     limiter = RateLimiter(app.config["API_RATE_LIMIT"], app.config["API_RATE_WINDOW"])

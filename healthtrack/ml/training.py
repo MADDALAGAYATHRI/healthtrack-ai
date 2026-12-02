@@ -243,14 +243,14 @@ def model_version(data_path: Path, model_name: str) -> str:
     return f"{model_name.lower()}-{digest}"
 
 
-def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> SymptomModel:
+def ensure_model(model_path: Path = DEFAULT_MODEL_PATH, metrics_path: Path = DEFAULT_METRICS_PATH) -> SymptomModel:
     """Load the saved model, training it first if it does not exist yet."""
     if Path(model_path).exists():
         try:
             return SymptomModel.load(model_path)
         except StaleModelError:
             pass  # saved before calibration existed: retrain below
-    train_and_evaluate(model_path=model_path)
+    train_and_evaluate(model_path=model_path, metrics_path=metrics_path)
     return SymptomModel.load(model_path)
 
 
