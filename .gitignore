@@ -7,3 +7,8 @@ venv/
 instance/
 *.db
 models/*.joblib
+
+# Raw third-party datasets (large, licensed separately): never commit
+22687585/
+22687585.zip
+.DS_Store

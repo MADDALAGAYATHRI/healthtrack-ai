@@ -68,6 +68,12 @@ file exactly.
 |---|---|
 {profile_lines}
 
+## Cross-check against a published source
+The profiles for Influenza, Anemia, Bronchitis and (approximately) Common Cold were compared with DDXPlus, a
+published but also *synthetic* dataset (see `CROSSCHECK_DDXPLUS.md`). Most shared symptoms agree within about 0.15; the
+larger gaps (for example fever and body aches, which my Common Cold and Bronchitis profiles omit) are recorded there
+and were deliberately not "fixed". This is not validation against real patients.
+
 ## Intended uses
 Training and testing the demo model, and demonstrating evaluation (partial reporting, calibration,
 per-condition metrics, safety vignettes).

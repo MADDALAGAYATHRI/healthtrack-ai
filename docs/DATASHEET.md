@@ -39,6 +39,12 @@ file exactly.
 | Type 2 Diabetes | increased thirst 0.85, frequent urination 0.85, fatigue 0.7, blurred vision 0.5, slow healing wounds 0.45, unexplained weight loss 0.4, numbness in hands or feet 0.3 |
 | Urinary Tract Infection | painful urination 0.9, frequent urination 0.85, cloudy urine 0.5, abdominal pain 0.4, back pain 0.3, fever 0.25 |
 
+## Cross-check against a published source
+The profiles for Influenza, Anemia, Bronchitis and (approximately) Common Cold were compared with DDXPlus, a
+published but also *synthetic* dataset (see `CROSSCHECK_DDXPLUS.md`). Most shared symptoms agree within about 0.15; the
+larger gaps (for example fever and body aches, which my Common Cold and Bronchitis profiles omit) are recorded there
+and were deliberately not "fixed". This is not validation against real patients.
+
 ## Intended uses
 Training and testing the demo model, and demonstrating evaluation (partial reporting, calibration,
 per-condition metrics, safety vignettes).

@@ -186,6 +186,7 @@ curl -s -H 'Content-Type: application/json' \
 | Extra: property-based tests, load test | - | `tests/test_properties.py`, `scripts/load_test_api.py` |
 | Extra: structured logs without symptom text, model version | - | `events.py`, `ml/training.py` |
 | Extra: datasheet, model card, OpenAPI description | - | `docs/DATASHEET.md`, `docs/MODEL_CARD.md`, `healthtrack/openapi.json` |
+| Extra: cross-check of profiles against DDXPlus | - | `scripts/crosscheck_ddxplus.py`, `docs/CROSSCHECK_DDXPLUS.md` |
 | Extra: model insights page and model card | - | `ml/evaluation.py`, `insights.py`, `templates/model.html` |
 | Extra: saved-result detail, filter, CSV/JSON export | - | `saved_results.py`, `templates/saved_detail.html` |
 | Extra: JSON API with per-IP rate limiting | - | `api.py`, `ratelimit.py` |
@@ -225,7 +226,7 @@ scripts/generate_dataset.py   Seeded synthetic dataset generator
 scripts/evaluate_vignettes.py Triage evaluation report (exit code 1 on any under-triage)
 data/symptom_data.csv         Generated dataset (3,000 rows, 50 symptoms, 15 conditions)
 models/metrics.json           Evaluation report from the last training run
-tests/                        643 tests (+ vignettes.json)
+tests/                        646 tests (+ vignettes.json)
 scripts/build_docs.py         Generates docs/DATASHEET.md and docs/MODEL_CARD.md (a test fails if they drift)
 scripts/load_test_api.py      Short stdlib load test for the API
 docs/                         DATASHEET.md, MODEL_CARD.md, DEMO_SCRIPT.md (talk track for the demo video)
@@ -582,7 +583,7 @@ treatment, medication or dosing advice.
 
 ## Testing
 
-`python -m pytest` runs 643 tests (hypothesis-based ones need `pip install -r requirements-dev.txt`):
+`python -m pytest` runs 646 tests (hypothesis-based ones need `pip install -r requirements-dev.txt`):
 
 | File | Covers |
 |---|---|
@@ -625,6 +626,10 @@ treatment, medication or dosing advice.
 - Logs record counts and codes only, which makes some debugging harder, by design.
 - The OpenAPI file is JSON, not YAML, and is checked against the API by tests but not by an external
   OpenAPI validator.
+- The hand-written symptom profiles were cross-checked against DDXPlus (itself synthetic, not real patients) for
+  four conditions: most shared symptoms agree closely, 11 of 28 differ by 0.25 or more (for example my Common Cold
+  and Bronchitis profiles omit fever). The gaps are listed in `docs/CROSSCHECK_DDXPLUS.md` and the profiles were
+  deliberately not retuned. The raw DDXPlus files are git-ignored and not distributed here.
 - The vignette results (100%, 0% under-triage) come from cases written alongside the rules: they
   protect against regressions but are not evidence of real-world safety.
 - Calibration and the reliability table describe the synthetic generator, not real patients.
