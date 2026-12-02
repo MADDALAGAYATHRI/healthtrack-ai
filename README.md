@@ -13,7 +13,7 @@ It is a **fictional demo** trained on **synthetic data**: it is not medical advi
 ## Quick start
 
 ```bash
-git clone <this-repo-url> && cd healthtrack-ai
+git clone https://github.com/MADDALAGAYATHRI/healthtrack-ai.git && cd healthtrack-ai
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt          # add requirements-dev.txt for the property-based tests
 
